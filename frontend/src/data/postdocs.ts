@@ -1,7 +1,7 @@
 // Postdoc progress shown to OPA staff. Completion status only: workbook
 // answers and IDPs are private to the postdoc and never appear here.
-// Stored in the Supabase `profiles` and `checklist_progress` tables (see
-// supabase/migrations).
+// Stored in the Supabase `profiles` and `checklist_progress` tables, plus
+// accounts from public.list_accounts() (see supabase/migrations).
 
 import type { Visa } from '#/data/checklist'
 
@@ -22,8 +22,30 @@ export type Profile = {
 /** One postdoc on the admin Completion overview. */
 export type PostdocProgress = Profile & {
   userId: string
+  /** '' if it couldn't be loaded. */
+  email: string
   /** Ids of the checklist tasks they've checked off. */
   done: string[]
   /** 'YYYY-MM-DD', in New Haven: when they last saved their profile or checked or unchecked a task. */
   lastActive: string
+}
+
+/**
+ * Someone on the admin Completion overview who has signed up but hasn't added
+ * their appointment details in Settings yet, so there's no checklist to show.
+ */
+export type NewAccount = {
+  userId: string
+  email: string
+  /** The name they gave when they created their account, or ''. */
+  fullName: string
+  /** 'YYYY-MM-DD', in New Haven: when they last signed in. */
+  lastActive: string
+}
+
+/** Everyone on the admin Completion overview. */
+export type CompletionOverview = {
+  postdocs: PostdocProgress[]
+  /** null if they couldn't be loaded. The postdocs can still be shown. */
+  newAccounts: NewAccount[] | null
 }

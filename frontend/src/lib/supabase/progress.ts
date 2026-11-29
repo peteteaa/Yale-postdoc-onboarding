@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { redirect } from 'next/navigation'
 
 import type { Visa } from '#/data/checklist'
-import type { PostdocProgress, Profile } from '#/data/postdocs'
+import type { CompletionOverview, Profile } from '#/data/postdocs'
 import { isAdmin } from '#/lib/auth'
 import { dateInNewHaven } from '#/lib/dates'
 import { PREVIEW_PROFILE } from '#/lib/profile'
@@ -108,27 +108,65 @@ export async function loadMyChecklist(): Promise<MyChecklist> {
   return { ...PREVIEW_PROFILE, done: [], unsaved: 'no-profile' }
 }
 
+/** A row of public.list_accounts(). */
+type AccountRow = {
+  user_id: string
+  email: string
+  full_name: string
+  is_admin: boolean
+  last_sign_in_at: string
+}
+
 /**
- * Every postdoc with a profile and their checked-off tasks, by name. For the
- * admin Completion overview. null if they couldn't be loaded.
+ * For the admin Completion overview: every postdoc with a profile and their
+ * checked-off tasks, by name, and everyone else who has signed up apart from
+ * OPA staff. null if the postdocs couldn't be loaded.
  */
-export async function listPostdocProgress(): Promise<PostdocProgress[] | null> {
+export async function loadCompletionOverview(): Promise<CompletionOverview | null> {
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('profiles')
-    .select(COLUMNS)
-    .order('full_name')
-    .overrideTypes<ProfileRow[], { merge: false }>()
-  if (error) {
-    console.error('Couldn’t load postdoc progress:', error.message)
+  const [profiles, accounts] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select(COLUMNS)
+      .order('full_name')
+      .overrideTypes<ProfileRow[], { merge: false }>(),
+    supabase.rpc('list_accounts'),
+  ])
+  if (profiles.error) {
+    console.error('Couldn’t load postdoc progress:', profiles.error.message)
     return null
   }
-  return data.map((row) => ({
+  // Without the accounts, still show the postdocs, just without emails.
+  if (accounts.error) {
+    console.error('Couldn’t load accounts:', accounts.error.message)
+  }
+
+  const accountRows = (accounts.error ? [] : accounts.data) as AccountRow[]
+
+  const emails = new Map(
+    accountRows.map((account) => [account.user_id, account.email]),
+  )
+  const postdocs = profiles.data.map((row) => ({
     ...profileFromRow(row),
     userId: row.user_id,
+    email: emails.get(row.user_id) ?? '',
     done: row.checklist_progress.map((task) => task.task_id),
     lastActive: dateInNewHaven(new Date(row.last_active_at)),
   }))
+  const withProfile = new Set(postdocs.map((postdoc) => postdoc.userId))
+  const newAccounts = accounts.error
+    ? null
+    : accountRows
+        .filter(
+          (account) => !account.is_admin && !withProfile.has(account.user_id),
+        )
+        .map((account) => ({
+          userId: account.user_id,
+          email: account.email,
+          fullName: account.full_name,
+          lastActive: dateInNewHaven(new Date(account.last_sign_in_at)),
+        }))
+  return { postdocs, newAccounts }
 }
 
 /** The signed-in person's own profile, for Settings. */

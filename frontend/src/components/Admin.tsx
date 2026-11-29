@@ -17,7 +17,11 @@ import type { PhaseId } from '#/data/checklist'
 import { TASKS } from '#/data/checklist'
 import type { EventStatus, PostdocEvent } from '#/data/events'
 import { EVENT_CATEGORIES } from '#/data/events'
-import type { PostdocProgress } from '#/data/postdocs'
+import type {
+  CompletionOverview,
+  NewAccount,
+  PostdocProgress,
+} from '#/data/postdocs'
 import { appliesTo, taskStatus } from '#/lib/checklist'
 import {
   daysBetween,
@@ -90,14 +94,26 @@ type CohortTotal = {
 
 type ColumnProgress = { done: number; total: number; overdue: boolean }
 
-type Row = {
+type PostdocRow = {
+  kind: 'postdoc'
   postdoc: PostdocProgress
   /** One per column. null when none of its tasks apply to this postdoc. */
   columns: (ColumnProgress | null)[]
   overdue: boolean
 }
 
-function rowFor(postdoc: PostdocProgress, today: Date): Row {
+/** Signed up but hasn't added their appointment details yet. */
+type NewAccountRow = { kind: 'new-account'; account: NewAccount }
+
+type Row = PostdocRow | NewAccountRow
+
+/** Their name, or their email if they haven't given one. */
+const nameOf = (row: Row) =>
+  row.kind === 'postdoc'
+    ? row.postdoc.fullName
+    : row.account.fullName || row.account.email
+
+function rowFor(postdoc: PostdocProgress, today: Date): PostdocRow {
   const start = parseDate(postdoc.start)
   const doneIds = new Set(postdoc.done)
   const columns = COLUMNS.map((column) => {
@@ -117,6 +133,7 @@ function rowFor(postdoc: PostdocProgress, today: Date): Row {
     }
   })
   return {
+    kind: 'postdoc',
     postdoc,
     columns,
     overdue: columns.some((column) => column?.overdue),
@@ -126,12 +143,15 @@ function rowFor(postdoc: PostdocProgress, today: Date): Row {
 const isComplete = (column: ColumnProgress | null) =>
   column === null || column.done === column.total
 
-/** Totals over every row, so filtering the table doesn't change them. */
-function cohortTotals(rows: Row[]): CohortTotal[] {
+/**
+ * Totals over every postdoc with appointment details, so filtering the table
+ * doesn't change them.
+ */
+function cohortTotals(rows: PostdocRow[]): CohortTotal[] {
   const count = rows.length
   const percentCard = (label: string, n: number): CohortTotal =>
     count === 0
-      ? { label, value: '—', detail: 'No postdocs yet' }
+      ? { label, value: '—', detail: 'No appointment details yet' }
       : {
           label,
           value: `${Math.round((n / count) * 100)}%`,
@@ -168,7 +188,7 @@ type Filters = {
   startMonth: string
   group: 'all' | 'international' | 'domestic'
   // TODO: add 'workbook-not-started' back once workbook progress is saved.
-  status: 'all' | 'overdue'
+  status: 'all' | 'overdue' | 'no-details'
 }
 
 const NO_FILTERS: Filters = {
@@ -180,31 +200,44 @@ const NO_FILTERS: Filters = {
 }
 
 function matches(row: Row, filters: Filters): boolean {
-  const { postdoc } = row
   const search = filters.search.trim().toLowerCase()
+  const found = (...values: string[]) =>
+    !search || values.some((value) => value.toLowerCase().includes(search))
+
+  if (row.kind === 'new-account') {
+    // They have no department, start date or visa yet, so only a search or
+    // the "No appointment details" status finds them.
+    return (
+      found(row.account.fullName, row.account.email) &&
+      filters.department === 'all' &&
+      filters.startMonth === 'all' &&
+      filters.group === 'all' &&
+      filters.status !== 'overdue'
+    )
+  }
+
+  const { postdoc } = row
   return (
-    (!search ||
-      postdoc.fullName.toLowerCase().includes(search) ||
-      postdoc.netId.toLowerCase().includes(search)) &&
+    found(postdoc.fullName, postdoc.netId, postdoc.email) &&
     (filters.department === 'all' ||
       postdoc.department === filters.department) &&
     (filters.startMonth === 'all' ||
       postdoc.start.startsWith(filters.startMonth)) &&
     (filters.group === 'all' ||
       (filters.group === 'international') === (postdoc.visa !== 'domestic')) &&
-    (filters.status === 'all' || row.overdue)
+    (filters.status === 'all' || (filters.status === 'overdue' && row.overdue))
   )
 }
 
 /**
- * /admin/overview. `postdocs` comes from Supabase (null if it couldn’t be
+ * /admin/overview. `overview` comes from Supabase (null if it couldn’t be
  * loaded); `today` is 'YYYY-MM-DD' in New Haven.
  */
 export function OverviewView({
-  postdocs,
+  overview,
   today,
 }: {
-  postdocs: PostdocProgress[] | null
+  overview: CompletionOverview | null
   today: string
 }) {
   const [filters, setFilters] = useState(NO_FILTERS)
@@ -214,15 +247,24 @@ export function OverviewView({
   ) => setFilters((prev) => ({ ...prev, [key]: value }))
 
   const todayDate = parseDate(today)
-  const allRows = (postdocs ?? []).map((postdoc) => rowFor(postdoc, todayDate))
-  const departments = [...new Set(allRows.map((r) => r.postdoc.department))]
+  const postdocRows = (overview?.postdocs ?? []).map((postdoc) =>
+    rowFor(postdoc, todayDate),
+  )
+  const allRows: Row[] = [
+    ...postdocRows,
+    ...(overview?.newAccounts ?? []).map((account): NewAccountRow => ({
+      kind: 'new-account',
+      account,
+    })),
+  ].sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+  const departments = [...new Set(postdocRows.map((r) => r.postdoc.department))]
     .filter(Boolean)
     .sort()
   // 'YYYY-MM' of each start date, oldest first
   const startMonths = [
-    ...new Set(allRows.map((r) => r.postdoc.start.slice(0, 7))),
+    ...new Set(postdocRows.map((r) => r.postdoc.start.slice(0, 7))),
   ].sort()
-  const totals = cohortTotals(allRows)
+  const totals = cohortTotals(postdocRows)
   const rows = allRows.filter((row) => matches(row, filters))
 
   const heading = (
@@ -234,7 +276,7 @@ export function OverviewView({
           IDPs are never shown here.
         </p>
       </div>
-      {postdocs && (
+      {overview && (
         <button
           type="button"
           className={GHOST_BUTTON}
@@ -246,7 +288,7 @@ export function OverviewView({
     </div>
   )
 
-  if (postdocs === null)
+  if (overview === null)
     return (
       <>
         {heading}
@@ -302,7 +344,7 @@ export function OverviewView({
           <input
             id="filter-search"
             type="search"
-            placeholder="Name or NetID"
+            placeholder="Name, NetID or email"
             value={filters.search}
             onChange={(e) => setFilter('search', e.target.value)}
             className={INPUT}
@@ -350,9 +392,17 @@ export function OverviewView({
           options={[
             { value: 'all', label: 'Any status' },
             { value: 'overdue', label: 'Has an overdue task' },
+            { value: 'no-details', label: 'No appointment details' },
           ]}
         />
       </div>
+
+      {overview.newAccounts === null && (
+        <p role="alert" className="mb-4 text-small text-late">
+          Couldn’t load the people who haven’t added their appointment details
+          yet, so they’re missing below. Reload the page to try again.
+        </p>
+      )}
 
       <div className="overflow-x-auto rounded border border-card-line">
         <table className="w-full border-collapse text-small">
@@ -371,46 +421,68 @@ export function OverviewView({
           </thead>
           <tbody>
             {rows.length > 0 ? (
-              rows.map((row) => (
-                <tr
-                  key={row.postdoc.userId}
-                  className="border-b border-line last:border-b-0 hover:bg-wash"
-                >
-                  {/* TODO: link to the postdoc detail page */}
-                  <th scope="row" className={CELL}>
-                    <span className="font-semibold">
-                      {row.postdoc.fullName}
-                    </span>
-                    {row.postdoc.netId && (
-                      <span className="block text-micro text-ink-2">
-                        {row.postdoc.netId}
+              rows.map((row) =>
+                row.kind === 'new-account' ? (
+                  <tr key={row.account.userId} className={ROW}>
+                    <th scope="row" className={CELL}>
+                      <span className="font-semibold">{nameOf(row)}</span>
+                      {row.account.fullName && (
+                        <span className="block text-micro text-ink-2">
+                          {row.account.email}
+                        </span>
+                      )}
+                    </th>
+                    <td colSpan={3 + COLUMNS.length} className={CELL}>
+                      <span className="text-ink-2">
+                        Hasn’t added appointment details yet
                       </span>
-                    )}
-                  </th>
-                  <td className={`${CELL} min-w-37.5`}>
-                    {row.postdoc.department}
-                  </td>
-                  <td className={NO_WRAP}>
-                    {formatDate(parseDate(row.postdoc.start))}
-                  </td>
-                  {row.columns.map((column, i) => (
-                    <td key={COLUMNS[i].label} className={CELL}>
-                      <ProgressCell progress={column} />
                     </td>
-                  ))}
-                  <td className={CELL}>
-                    <span className="text-ink-2">Not tracked yet</span>
-                  </td>
-                  <td className={NO_WRAP}>
-                    {lastActive(row.postdoc, todayDate)}
-                  </td>
-                </tr>
-              ))
+                    <td className={NO_WRAP}>
+                      {lastActive(row.account.lastActive, todayDate)}
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={row.postdoc.userId} className={ROW}>
+                    {/* TODO: link to the postdoc detail page */}
+                    <th scope="row" className={CELL}>
+                      <span className="font-semibold">
+                        {row.postdoc.fullName}
+                      </span>
+                      {row.postdoc.netId && (
+                        <span className="block text-micro text-ink-2">
+                          {row.postdoc.netId}
+                        </span>
+                      )}
+                    </th>
+                    <td className={`${CELL} min-w-37.5`}>
+                      {row.postdoc.department}
+                    </td>
+                    <td className={NO_WRAP}>
+                      {formatDate(parseDate(row.postdoc.start))}
+                    </td>
+                    {row.columns.map((column, i) => (
+                      <td key={COLUMNS[i].label} className={CELL}>
+                        <ProgressCell progress={column} />
+                      </td>
+                    ))}
+                    <td className={CELL}>
+                      <span className="text-ink-2">Not tracked yet</span>
+                    </td>
+                    <td className={NO_WRAP}>
+                      {lastActive(row.postdoc.lastActive, todayDate)}
+                    </td>
+                  </tr>
+                ),
+              )
             ) : (
               <tr>
                 <td colSpan={5 + COLUMNS.length} className={CELL}>
                   {allRows.length === 0 ? (
-                    'No postdocs have added their appointment details yet.'
+                    overview.newAccounts === null ? (
+                      'No postdocs have added their appointment details yet.'
+                    ) : (
+                      'Nobody has signed up yet.'
+                    )
                   ) : (
                     <>
                       No postdocs match these filters.{' '}
@@ -433,12 +505,16 @@ export function OverviewView({
         <p>
           {rows.length} shown of {allRows.length} postdocs.
         </p>
-        <p>Totals above cover everyone, not just the rows shown.</p>
+        <p>
+          Totals above cover everyone with appointment details, not just the
+          rows shown.
+        </p>
       </div>
     </>
   )
 }
 
+const ROW = 'border-b border-line last:border-b-0 hover:bg-wash'
 // Cells wrap so the tables fit the page. Dates use NO_WRAP so they stay on one line.
 const CELL = 'px-3.5 py-3 text-left align-top'
 const NO_WRAP = `${CELL} whitespace-nowrap`
@@ -528,35 +604,57 @@ function ProgressCell({ progress }: { progress: ColumnProgress | null }) {
   )
 }
 
-function lastActive(postdoc: PostdocProgress, today: Date): string {
-  const date = parseDate(postdoc.lastActive)
+/** 'YYYY-MM-DD' → "Today" or a date. */
+function lastActive(day: string, today: Date): string {
+  const date = parseDate(day)
   return daysBetween(date, today) === 0 ? 'Today' : formatDate(date)
 }
 
-/** Downloads the rows as a CSV file, with the same columns as the table. */
+/**
+ * Downloads the rows as a CSV file, with the same columns as the table plus
+ * emails.
+ */
 function downloadCsv(rows: Row[]) {
   const header = [
     'Name',
     'NetID',
+    'Email',
     'Department',
     'Start date',
     ...COLUMNS.map((column) => column.label),
     'Workbook',
     'Last active',
   ]
-  const lines = rows.map(({ postdoc, columns }) => [
-    postdoc.fullName,
-    postdoc.netId,
-    postdoc.department,
-    postdoc.start,
-    ...columns.map((column) =>
-      column
-        ? `${column.done} of ${column.total}${column.overdue ? ' (overdue)' : ''}`
-        : 'N/A',
-    ),
-    'Not tracked',
-    postdoc.lastActive,
-  ])
+  const lines = rows.map((row) => {
+    if (row.kind === 'new-account') {
+      const { account } = row
+      return [
+        account.fullName,
+        '',
+        account.email,
+        '',
+        '',
+        ...COLUMNS.map(() => 'No appointment details'),
+        'Not tracked',
+        account.lastActive,
+      ]
+    }
+    const { postdoc, columns } = row
+    return [
+      postdoc.fullName,
+      postdoc.netId,
+      postdoc.email,
+      postdoc.department,
+      postdoc.start,
+      ...columns.map((column) =>
+        column
+          ? `${column.done} of ${column.total}${column.overdue ? ' (overdue)' : ''}`
+          : 'N/A',
+      ),
+      'Not tracked',
+      postdoc.lastActive,
+    ]
+  })
   const csv = [header, ...lines]
     .map((line) => line.map(csvField).join(','))
     .join('\r\n')

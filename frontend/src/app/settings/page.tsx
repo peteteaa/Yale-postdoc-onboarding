@@ -1,8 +1,10 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 
+import { PRIMARY_BUTTON } from '#/components/Form'
 import { ProfileForm } from '#/components/ProfileForm'
 import { SetPasswordForm } from '#/components/SetPasswordForm'
-import { getCurrentUser } from '#/lib/auth'
+import { getCurrentUser, isAdmin } from '#/lib/auth'
 import {
   BLANK_PROFILE_FORM,
   type ProfileForm as ProfileFormValues,
@@ -21,7 +23,11 @@ export default async function SettingsPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
   // proxy.ts has already sent signed-out visitors to /login
-  const [user, own] = await Promise.all([getCurrentUser(), loadOwnProfile()])
+  const [user, own, admin] = await Promise.all([
+    getCurrentUser(),
+    loadOwnProfile(),
+    isAdmin(),
+  ])
   // They came from a set-your-password email (Create account on an email that
   // already had an account).
   const { 'set-password': settingPassword, setup: settingUp } =
@@ -62,9 +68,9 @@ export default async function SettingsPage({
           </p>
         )}
         <p className="mb-4.5 text-small text-ink-2">
-          OPA staff can see your name, NetID, department, start date and which
-          checklist tasks you’ve done. They never see your workbook answers or
-          IDP.
+          OPA staff can see your name, email, NetID, department, start date and
+          which checklist tasks you’ve done. They never see your workbook
+          answers or IDP.
         </p>
         {own.kind === 'guest' && (
           <p className="text-small text-ink-2">
@@ -111,6 +117,28 @@ export default async function SettingsPage({
           </p>
         )}
       </section>
+
+      {/* Rendered on the server, so only admins get this card at all. The
+          admin pages check again for themselves. */}
+      {admin && (
+        <section
+          aria-labelledby="staff-heading"
+          className="mt-6 max-w-115 rounded border border-card-line bg-paper p-4.5 shadow-card md:p-6"
+        >
+          <h2 id="staff-heading" className="mb-2 text-h3">
+            OPA staff
+          </h2>
+          <p className="mb-4.5 text-small text-ink-2">
+            See every postdoc’s progress and manage events and resources.
+          </p>
+          <Link
+            href="/admin/overview"
+            className={`${PRIMARY_BUTTON} no-underline`}
+          >
+            Go to admin pages
+          </Link>
+        </section>
+      )}
     </main>
   )
 }

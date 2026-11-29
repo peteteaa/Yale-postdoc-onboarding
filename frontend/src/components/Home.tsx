@@ -17,6 +17,7 @@ import { buildPlan } from '#/lib/plan'
 import type { MyChecklist } from '#/lib/supabase/progress'
 import { useChecklistProgress } from '#/lib/use-checklist-progress'
 import Link from 'next/link'
+import { useEffect, useRef, useState } from 'react'
 
 // TODO: OPA's orientation date for the postdoc's cohort
 const ORIENTATION_DATE = parseDate('2026-10-05')
@@ -55,6 +56,14 @@ export function Home({
     initiallyDone,
     unsaved === null,
   )
+  // After "Mark as done", focus moves to the Next step heading, so screen
+  // readers read out the new task and keyboard focus isn't lost when the
+  // button goes away after the last one (WCAG 2.4.3, 4.1.3).
+  const nextHeading = useRef<HTMLHeadingElement>(null)
+  const [markedCount, setMarkedCount] = useState(0)
+  useEffect(() => {
+    if (markedCount > 0) nextHeading.current?.focus()
+  }, [markedCount])
 
   const rows = TASKS.filter((task) => appliesTo(task, visa)).map((task) => ({
     task,
@@ -116,7 +125,12 @@ export function Home({
               }
             >
               <p className={LABEL}>Next step</p>
-              <h2 id="next-h" className="mb-2 text-h3">
+              <h2
+                id="next-h"
+                ref={nextHeading}
+                tabIndex={-1}
+                className="mb-2 text-h3"
+              >
                 {next.task.title}
               </h2>
               <div className="my-1.75 flex flex-wrap items-center gap-x-3 gap-y-2 text-small text-ink-2">
@@ -131,7 +145,10 @@ export function Home({
               <div className="mt-4 flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
                 <button
                   type="button"
-                  onClick={() => mark(next.task.id, true)}
+                  onClick={() => {
+                    mark(next.task.id, true)
+                    setMarkedCount((n) => n + 1)
+                  }}
                   className={PRIMARY_BUTTON}
                 >
                   Mark as done
@@ -147,7 +164,12 @@ export function Home({
           ) : (
             <section aria-labelledby="next-h" className={CARD}>
               <p className={LABEL}>Next step</p>
-              <h2 id="next-h" className="mb-2 text-h3">
+              <h2
+                id="next-h"
+                ref={nextHeading}
+                tabIndex={-1}
+                className="mb-2 text-h3"
+              >
                 Your checklist is done
               </h2>
               <p className="text-ink-2">

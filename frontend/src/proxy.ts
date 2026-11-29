@@ -16,7 +16,12 @@ function isStaff(pathname: string) {
 
 /** Pages you can see without signing in. */
 function isPublic(pathname: string) {
-  return isLogin(pathname) || pathname.startsWith('/auth/')
+  return (
+    isLogin(pathname) ||
+    pathname.startsWith('/auth/') ||
+    // The accessibility statement, linked from the footer of the sign-in page
+    pathname === '/accessibility'
+  )
 }
 
 /**

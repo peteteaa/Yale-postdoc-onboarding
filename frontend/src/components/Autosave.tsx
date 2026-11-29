@@ -89,9 +89,10 @@ export function SaveMessage({
       </div>
     )
   }
-  // Takes up its line even when empty, so content below doesn't jump when it appears.
+  // Takes up its line even when empty, so content below doesn't jump when it
+  // appears. A status region, so screen readers announce "Saved" (WCAG 4.1.3).
   return (
-    <p className="mt-5 min-h-[1lh] text-small text-ink-2">
+    <p role="status" className="mt-5 min-h-[1lh] text-small text-ink-2">
       {status === 'saving' && 'Saving…'}
       {status === 'saved' && 'Saved'}
     </p>

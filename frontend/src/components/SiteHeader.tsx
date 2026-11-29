@@ -8,16 +8,22 @@ import { useState } from 'react'
 
 type Tab = {
   label: string
-  to?: '/' | '/checklist' | '/workbook' | '/idp' | '/resources' | '/settings'
+  to:
+    | '/'
+    | '/checklist'
+    | '/workbook'
+    | '/idp'
+    | '/events'
+    | '/resources'
+    | '/settings'
 }
 
-// TODO: add `to` to each tab as its page gets built
 const TABS: Tab[] = [
   { label: 'Home', to: '/' },
   { label: 'Checklist', to: '/checklist' },
   { label: 'Workbook', to: '/workbook' },
   { label: 'IDP builder', to: '/idp' },
-  { label: 'Events & programs' },
+  { label: 'Events & programs', to: '/events' },
   { label: 'Resources', to: '/resources' },
   { label: 'Settings', to: '/settings' },
 ]
@@ -46,9 +52,7 @@ export function SiteHeader({ user }: { user: CurrentUser | null }) {
   const current = TABS.find(
     (tab) =>
       tab.to === pathname ||
-      (tab.to !== undefined &&
-        tab.to !== '/' &&
-        pathname.startsWith(`${tab.to}/`)),
+      (tab.to !== '/' && pathname.startsWith(`${tab.to}/`)),
   )
   // Staff pages have their own tabs instead
   const isAdmin = pathname === '/admin' || pathname.startsWith('/admin/')
@@ -114,20 +118,14 @@ export function SiteHeader({ user }: { user: CurrentUser | null }) {
             >
               {TABS.map((tab) => (
                 <li key={tab.label}>
-                  {tab.to ? (
-                    <Link
-                      href={tab.to}
-                      aria-current={tab === current ? 'page' : undefined}
-                      onClick={() => setMenuOpen(false)}
-                      className={TAB_LINK}
-                    >
-                      {tab.label}
-                    </Link>
-                  ) : (
-                    <a href="#" className={TAB_LINK}>
-                      {tab.label}
-                    </a>
-                  )}
+                  <Link
+                    href={tab.to}
+                    aria-current={tab === current ? 'page' : undefined}
+                    onClick={() => setMenuOpen(false)}
+                    className={TAB_LINK}
+                  >
+                    {tab.label}
+                  </Link>
                 </li>
               ))}
             </ul>

@@ -600,8 +600,8 @@ function PrivacyNote() {
         <rect x="4" y="9" width="12" height="8.5" rx="1.5" />
         <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
       </svg>
-      Only you can see your answers. OPA staff see only whether each section is
-      done.
+      Only you can see your answers. OPA staff see only whether you’ve started
+      or finished each section.
     </p>
   )
 }

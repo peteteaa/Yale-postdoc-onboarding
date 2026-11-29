@@ -21,9 +21,8 @@ import Link from 'next/link'
 // TODO: OPA's orientation date for the postdoc's cohort
 const ORIENTATION_DATE = parseDate('2026-10-05')
 
-// TODO: from the backend. Nothing is set up yet, so these are empty.
+// TODO: from the backend. Nothing is set up yet, so this is empty.
 const COMING_UP: { date: Date; title: string }[] = []
-const WORKBOOK_MODULES_DONE = 0
 
 const CARD_SHAPE = 'rounded bg-paper p-4.5 shadow-card md:p-6'
 const CARD = `${CARD_SHAPE} border border-card-line`
@@ -36,6 +35,7 @@ export function Home({
   today: todayIso,
   checklist: { start: startIso, visa, done: initiallyDone, unsaved },
   events,
+  workbook,
   isAdmin,
 }: {
   /** First name to greet, or "Guest". */
@@ -46,6 +46,8 @@ export function Home({
   checklist: MyChecklist
   /** The next few published events, soonest first. null if they didn't load. */
   events: PostdocEvent[] | null
+  /** Workbook sections done, out of how many. null if they didn't load. */
+  workbook: { done: number; total: number } | null
   /** OPA staff, who get a link to manage events. */
   isAdmin: boolean
 }) {
@@ -165,11 +167,15 @@ export function Home({
               value={`${doneCount} of ${rows.length} tasks`}
               fraction={doneCount / rows.length}
             />
-            <ProgressRow
-              label="Workbook"
-              value={`${WORKBOOK_MODULES_DONE} modules done`}
-              fraction={0}
-            />
+            {workbook ? (
+              <ProgressRow
+                label="Workbook"
+                value={`${workbook.done} of ${workbook.total} sections`}
+                fraction={workbook.done / workbook.total}
+              />
+            ) : (
+              <ProgressRow label="Workbook" value="Couldn’t load" />
+            )}
             <ProgressRow
               label="Initial IDP"
               value={

@@ -23,6 +23,8 @@ import type {
   NewAccount,
   PostdocProgress,
 } from '#/data/postdocs'
+import type { WorkbookStatus } from '#/data/workbook'
+import { workbookProgress } from '#/data/workbook'
 import { appliesTo, taskStatus } from '#/lib/checklist'
 import {
   daysBetween,
@@ -97,16 +99,29 @@ type CohortTotal = {
 
 type ColumnProgress = { done: number; total: number; overdue: boolean }
 
+/** Sections done and started. null if it couldn't be loaded. */
+type WorkbookCount = ReturnType<typeof workbookProgress> | null
+
 type PostdocRow = {
   kind: 'postdoc'
   postdoc: PostdocProgress
   /** One per column. null when none of its tasks apply to this postdoc. */
   columns: (ColumnProgress | null)[]
   overdue: boolean
+  workbook: WorkbookCount
 }
 
 /** Signed up but hasn't added their appointment details yet. */
-type NewAccountRow = { kind: 'new-account'; account: NewAccount }
+type NewAccountRow = {
+  kind: 'new-account'
+  account: NewAccount
+  workbook: WorkbookCount
+}
+
+const countWorkbook = (status: WorkbookStatus | null): WorkbookCount =>
+  status && workbookProgress(status)
+
+const notStarted = (workbook: WorkbookCount) => workbook?.started === 0
 
 type Row = PostdocRow | NewAccountRow
 
@@ -140,6 +155,7 @@ function rowFor(postdoc: PostdocProgress, today: Date): PostdocRow {
     postdoc,
     columns,
     overdue: columns.some((column) => column?.overdue),
+    workbook: countWorkbook(postdoc.workbook),
   }
 }
 
@@ -177,11 +193,12 @@ function cohortTotals(rows: PostdocRow[]): CohortTotal[] {
       detail: `postdocs, ${overdue.filter((row) => row.postdoc.visa !== 'domestic').length} of them international`,
       warn: true,
     },
-    {
-      label: 'Started the workbook',
-      value: '—',
-      detail: 'Not tracked yet',
-    },
+    rows.some((row) => row.workbook === null)
+      ? { label: 'Started the workbook', value: '—', detail: 'Couldn’t load' }
+      : percentCard(
+          'Started the workbook',
+          rows.filter((row) => !notStarted(row.workbook)).length,
+        ),
   ]
 }
 
@@ -190,8 +207,7 @@ type Filters = {
   department: string
   startMonth: string
   group: 'all' | 'international' | 'domestic'
-  // TODO: add 'workbook-not-started' back once workbook progress is saved.
-  status: 'all' | 'overdue' | 'no-details'
+  status: 'all' | 'overdue' | 'no-details' | 'workbook-not-started'
 }
 
 const NO_FILTERS: Filters = {
@@ -208,14 +224,16 @@ function matches(row: Row, filters: Filters): boolean {
     !search || values.some((value) => value.toLowerCase().includes(search))
 
   if (row.kind === 'new-account') {
-    // They have no department, start date or visa yet, so only a search or
-    // the "No appointment details" status finds them.
+    // They have no department, start date, visa or checklist yet, so only a
+    // search or the "No appointment details" or workbook status finds them.
     return (
       found(row.account.fullName, row.account.email) &&
       filters.department === 'all' &&
       filters.startMonth === 'all' &&
       filters.group === 'all' &&
-      filters.status !== 'overdue'
+      (filters.status === 'all' ||
+        filters.status === 'no-details' ||
+        (filters.status === 'workbook-not-started' && notStarted(row.workbook)))
     )
   }
 
@@ -228,7 +246,9 @@ function matches(row: Row, filters: Filters): boolean {
       postdoc.start.startsWith(filters.startMonth)) &&
     (filters.group === 'all' ||
       (filters.group === 'international') === (postdoc.visa !== 'domestic')) &&
-    (filters.status === 'all' || (filters.status === 'overdue' && row.overdue))
+    (filters.status === 'all' ||
+      (filters.status === 'overdue' && row.overdue) ||
+      (filters.status === 'workbook-not-started' && notStarted(row.workbook)))
   )
 }
 
@@ -258,6 +278,7 @@ export function OverviewView({
     ...(overview?.newAccounts ?? []).map((account): NewAccountRow => ({
       kind: 'new-account',
       account,
+      workbook: countWorkbook(account.workbook),
     })),
   ].sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
   const departments = [...new Set(postdocRows.map((r) => r.postdoc.department))]
@@ -396,6 +417,7 @@ export function OverviewView({
             { value: 'all', label: 'Any status' },
             { value: 'overdue', label: 'Has an overdue task' },
             { value: 'no-details', label: 'No appointment details' },
+            { value: 'workbook-not-started', label: 'Workbook not started' },
           ]}
         />
       </div>
@@ -435,10 +457,13 @@ export function OverviewView({
                         </span>
                       )}
                     </th>
-                    <td colSpan={3 + COLUMNS.length} className={CELL}>
+                    <td colSpan={2 + COLUMNS.length} className={CELL}>
                       <span className="text-ink-2">
                         Hasn’t added appointment details yet
                       </span>
+                    </td>
+                    <td className={CELL}>
+                      <WorkbookCell workbook={row.workbook} />
                     </td>
                     <td className={NO_WRAP}>
                       {lastActive(row.account.lastActive, todayDate)}
@@ -469,7 +494,7 @@ export function OverviewView({
                       </td>
                     ))}
                     <td className={CELL}>
-                      <span className="text-ink-2">Not tracked yet</span>
+                      <WorkbookCell workbook={row.workbook} />
                     </td>
                     <td className={NO_WRAP}>
                       {lastActive(row.postdoc.lastActive, todayDate)}
@@ -607,6 +632,33 @@ function ProgressCell({ progress }: { progress: ColumnProgress | null }) {
   )
 }
 
+function WorkbookCell({ workbook }: { workbook: WorkbookCount }) {
+  if (!workbook) return <span className="text-ink-2">Couldn’t load</span>
+  return (
+    <StatusCell status={workbookCellStatus(workbook)}>
+      {workbookText(workbook)}
+    </StatusCell>
+  )
+}
+
+function workbookCellStatus({
+  done,
+  started,
+  total,
+}: NonNullable<WorkbookCount>): Status {
+  if (done === total) return 'done'
+  return started === 0 ? 'not-started' : 'in-progress'
+}
+
+/** "Done", "Not started" or e.g. "6 of 14 sections". */
+function workbookText(workbook: WorkbookCount): string {
+  if (!workbook) return 'Couldn’t load'
+  const status = workbookCellStatus(workbook)
+  if (status === 'done') return 'Done'
+  if (status === 'not-started') return 'Not started'
+  return `${workbook.done} of ${workbook.total} sections`
+}
+
 /** 'YYYY-MM-DD' → "Today" or a date. */
 function lastActive(day: string, today: Date): string {
   const date = parseDate(day)
@@ -638,7 +690,7 @@ function downloadCsv(rows: Row[]) {
         '',
         '',
         ...COLUMNS.map(() => 'No appointment details'),
-        'Not tracked',
+        workbookText(row.workbook),
         account.lastActive,
       ]
     }
@@ -654,7 +706,7 @@ function downloadCsv(rows: Row[]) {
           ? `${column.done} of ${column.total}${column.overdue ? ' (overdue)' : ''}`
           : 'N/A',
       ),
-      'Not tracked',
+      workbookText(row.workbook),
       postdoc.lastActive,
     ]
   })

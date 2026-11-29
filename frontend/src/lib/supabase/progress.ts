@@ -3,13 +3,15 @@ import { redirect } from 'next/navigation'
 
 import type { Visa } from '#/data/checklist'
 import type { CompletionOverview, Profile } from '#/data/postdocs'
+import type { SectionStatus, WorkbookStatus } from '#/data/workbook'
 import { isAdmin } from '#/lib/auth'
 import { dateInNewHaven } from '#/lib/dates'
 import { PREVIEW_PROFILE } from '#/lib/profile'
 import type { ProfileForm } from '#/lib/profile'
 import { createClient } from '#/lib/supabase/server'
 
-// Reading the `profiles` and `checklist_progress` tables (supabase/migrations).
+// Reading the `profiles`, `checklist_progress` and `workbook_progress` tables
+// (supabase/migrations).
 // Row-level security decides what each person sees: their own rows, or
 // everyone's for admins.
 
@@ -138,20 +140,31 @@ type AccountRow = {
   last_sign_in_at: string
 }
 
+/** A row of the `workbook_progress` table. */
+type WorkbookProgressRow = {
+  user_id: string
+  section_id: string
+  status: SectionStatus
+}
+
 /**
  * For the admin Completion overview: every postdoc with a profile and their
- * checked-off tasks, by name, and everyone else who has signed up apart from
- * OPA staff. null if the postdocs couldn't be loaded.
+ * checked-off tasks and workbook status, by name, and everyone else who has
+ * signed up apart from OPA staff. null if the postdocs couldn't be loaded.
  */
 export async function loadCompletionOverview(): Promise<CompletionOverview | null> {
   const supabase = await createClient()
-  const [profiles, accounts] = await Promise.all([
+  const [profiles, accounts, progress] = await Promise.all([
     supabase
       .from('profiles')
       .select(COLUMNS)
       .order('full_name')
       .overrideTypes<ProfileRow[], { merge: false }>(),
     supabase.rpc('list_accounts'),
+    supabase
+      .from('workbook_progress')
+      .select('user_id, section_id, status')
+      .overrideTypes<WorkbookProgressRow[], { merge: false }>(),
   ])
   if (profiles.error) {
     console.error('Couldn’t load postdoc progress:', profiles.error.message)
@@ -162,7 +175,22 @@ export async function loadCompletionOverview(): Promise<CompletionOverview | nul
     console.error('Couldn’t load accounts:', accounts.error.message)
   }
 
+  // Without the workbook statuses, still show everything else.
+  if (progress.error) {
+    console.error('Couldn’t load workbook progress:', progress.error.message)
+  }
+
   const accountRows = (accounts.error ? [] : accounts.data) as AccountRow[]
+  const statuses = new Map<string, WorkbookStatus>()
+  for (const row of progress.data ?? []) {
+    statuses.set(row.user_id, {
+      ...statuses.get(row.user_id),
+      [row.section_id]: row.status,
+    })
+  }
+  // No rows means they haven't started.
+  const workbookOf = (userId: string) =>
+    progress.error ? null : (statuses.get(userId) ?? {})
 
   const emails = new Map(
     accountRows.map((account) => [account.user_id, account.email]),
@@ -172,6 +200,7 @@ export async function loadCompletionOverview(): Promise<CompletionOverview | nul
     userId: row.user_id,
     email: emails.get(row.user_id) ?? '',
     done: row.checklist_progress.map((task) => task.task_id),
+    workbook: workbookOf(row.user_id),
     lastActive: dateInNewHaven(new Date(row.last_active_at)),
   }))
   const withProfile = new Set(postdocs.map((postdoc) => postdoc.userId))
@@ -185,6 +214,7 @@ export async function loadCompletionOverview(): Promise<CompletionOverview | nul
           userId: account.user_id,
           email: account.email,
           fullName: account.full_name,
+          workbook: workbookOf(account.user_id),
           lastActive: dateInNewHaven(new Date(account.last_sign_in_at)),
         }))
   return { postdocs, newAccounts }

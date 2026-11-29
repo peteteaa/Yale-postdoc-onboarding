@@ -417,10 +417,7 @@ export function OverviewView({
             { value: 'all', label: 'Any status' },
             { value: 'overdue', label: 'Has an overdue task' },
             { value: 'no-details', label: 'No appointment details' },
-            {
-              value: 'workbook-not-started',
-              label: 'Hasn’t started the workbook',
-            },
+            { value: 'workbook-not-started', label: 'Workbook not started' },
           ]}
         />
       </div>

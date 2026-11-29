@@ -245,17 +245,8 @@ export function UnsavedNote({ reason }: { reason: MyChecklist['unsaved'] }) {
   if (!reason) return null
   return (
     <p className="mt-3 max-w-[65ch] text-small text-ink-2">
-      {reason === 'guest' ? (
-        'You’re using a guest account, so tasks you check off aren’t saved. Sign out and create an account to keep your progress.'
-      ) : reason === 'no-profile' ? (
-        <>
-          Tasks you check off aren’t saved until you{' '}
-          <Link href="/settings#appointment">add your appointment</Link>. Due
-          dates below use a sample start date.
-        </>
-      ) : (
-        'Couldn’t load your saved progress, so changes here won’t be saved. Reload the page to try again.'
-      )}
+      You’re using a guest account, so tasks you check off aren’t saved. Sign
+      out and create an account to keep your progress.
     </p>
   )
 }

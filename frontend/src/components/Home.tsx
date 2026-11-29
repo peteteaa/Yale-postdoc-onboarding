@@ -206,10 +206,6 @@ export function Home({
             ) : (
               <p className="text-small text-ink-2">Nothing scheduled yet.</p>
             )}
-            {/* TODO: link to My first-year plan once it's built */}
-            <a href="#" className={MORE_LINK}>
-              See your first-year plan
-            </a>
           </section>
 
           <section aria-labelledby="events-h" className={CARD}>
@@ -233,10 +229,9 @@ export function Home({
               <p className="text-small text-ink-2">No upcoming events.</p>
             )}
             <div className="flex flex-wrap gap-x-5">
-              {/* TODO: link to Events & programs once it's built */}
-              <a href="#" className={MORE_LINK}>
+              <Link href="/events" className={MORE_LINK}>
                 All events
-              </a>
+              </Link>
               {isAdmin && (
                 <Link href="/admin/events" className={MORE_LINK}>
                   Manage events

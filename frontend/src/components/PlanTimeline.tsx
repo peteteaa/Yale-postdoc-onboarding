@@ -33,15 +33,9 @@ export function PlanTimeline({
       aria-labelledby="plan-h"
       className="rounded border border-card-line bg-paper p-4.5 shadow-card md:p-6"
     >
-      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-        <h2 id="plan-h" className="text-h3">
-          My first-year plan
-        </h2>
-        {/* TODO: link to My first-year plan once it's built */}
-        <a href="#" className="text-small font-semibold">
-          View my plan<span aria-hidden="true"> ›</span>
-        </a>
-      </div>
+      <h2 id="plan-h" className="mb-1 text-h3">
+        My first-year plan
+      </h2>
       <p className="mb-5 text-small text-ink-2">
         Counted from your start date, {formatDate(start, true)}.
       </p>

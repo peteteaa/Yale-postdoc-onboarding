@@ -2,6 +2,7 @@
 
 import { deleteEvent, saveEvent } from '#/app/admin/events/actions'
 import type { EventActionResult } from '#/app/admin/events/actions'
+import { setAdmin } from '#/app/admin/staff/actions'
 import {
   BUSY,
   Field,
@@ -32,6 +33,7 @@ import {
 } from '#/lib/dates'
 import type { EventForm, EventFormErrors, EventFormField } from '#/lib/events'
 import { BLANK_EVENT_FORM, validateEvent } from '#/lib/events'
+import type { StaffAccount } from '#/lib/supabase/staff'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useRef, useState, useTransition } from 'react'
@@ -41,6 +43,7 @@ const VIEWS: { href: string; label: string }[] = [
   { href: '/admin/overview', label: 'Completion overview' },
   { href: '/admin/events', label: 'Events' },
   { href: '/admin/resources', label: 'Resources' },
+  { href: '/admin/staff', label: 'Staff' },
 ]
 
 /** The staff tabs around each admin page. Used by the admin layout. */
@@ -1058,6 +1061,288 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
               )}
             </div>
           </form>
+        </section>
+      </div>
+    </>
+  )
+}
+
+/* Staff */
+
+const SMALL_BUTTON =
+  'inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] px-3 py-1.5 text-small font-semibold'
+const SMALL_CANCEL = `${SMALL_BUTTON} border-yale-blue bg-paper text-yale-blue hover:bg-tint`
+
+/** How many search results to show when adding an admin. */
+const MAX_MATCHES = 10
+
+const accountName = (account: StaffAccount) => account.fullName || account.email
+const byAccountName = (a: StaffAccount, b: StaffAccount) =>
+  accountName(a).localeCompare(accountName(b))
+
+/**
+ * /admin/staff: who's an admin, and adding or removing admins. `data` is null
+ * if the accounts couldn't be loaded; `data.me` is the signed-in admin's id.
+ */
+export function StaffView({
+  data,
+}: {
+  data: { accounts: StaffAccount[]; me: string } | null
+}) {
+  const [search, setSearch] = useState('')
+  // The change waiting for confirmation.
+  const [confirming, setConfirming] = useState<{
+    userId: string
+    makeAdmin: boolean
+  } | null>(null)
+  // Result of the last change, read out by screen readers.
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [saving, startSaving] = useTransition()
+
+  const change = (account: StaffAccount, makeAdmin: boolean) => {
+    startSaving(async () => {
+      const result = await setAdmin(account.userId, makeAdmin)
+      setConfirming(null)
+      if (!result.ok) {
+        setNotice({ kind: 'failed', text: result.message })
+        return
+      }
+      const name = accountName(account)
+      setNotice({
+        kind: 'done',
+        text: makeAdmin
+          ? `${name} is now an admin.`
+          : `${name} is no longer an admin.`,
+      })
+      if (makeAdmin) setSearch('')
+    })
+  }
+
+  /** The confirmation that replaces a row's contents while it's pending. */
+  const confirmRow = (account: StaffAccount, makeAdmin: boolean) => (
+    <tr
+      key={account.userId}
+      className="border-b border-line bg-wash last:border-b-0"
+    >
+      <td colSpan={2} className={CELL}>
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5"
+        >
+          <span>
+            {makeAdmin
+              ? `Make ${accountName(account)} an admin? They’ll see every postdoc’s progress, manage events and resources, and can add or remove admins.`
+              : `Remove admin access from ${accountName(account)}? They lose the staff pages right away.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => change(account, makeAdmin)}
+            disabled={saving}
+            className={`${SMALL_BUTTON} ${BUSY} ${makeAdmin ? 'border-yale-blue bg-yale-blue text-paper' : 'border-late bg-late text-paper'}`}
+          >
+            {makeAdmin ? 'Make admin' : 'Remove admin'}
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setConfirming(null)}
+            className={SMALL_CANCEL}
+          >
+            Cancel
+          </button>
+        </div>
+      </td>
+    </tr>
+  )
+
+  const isConfirming = (account: StaffAccount, makeAdmin: boolean) =>
+    confirming?.userId === account.userId && confirming.makeAdmin === makeAdmin
+
+  const heading = (
+    <div className="mb-7 max-w-180">
+      <h1 className="mb-2.5 text-h1 text-yale-blue">Staff</h1>
+      <p className="max-w-[65ch] text-lede text-ink-2">
+        Admins can see every postdoc’s progress, manage events and resources,
+        and add or remove other admins. Changes take effect right away.
+      </p>
+    </div>
+  )
+
+  if (data === null)
+    return (
+      <>
+        {heading}
+        <p role="alert" className="font-semibold text-late">
+          Couldn’t load accounts. Reload the page to try again.
+        </p>
+      </>
+    )
+
+  const admins = data.accounts.filter((a) => a.isAdmin).sort(byAccountName)
+  const query = search.trim().toLowerCase()
+  const matches = query
+    ? data.accounts
+        .filter(
+          (a) =>
+            !a.isAdmin &&
+            (a.fullName.toLowerCase().includes(query) ||
+              a.email.toLowerCase().includes(query)),
+        )
+        .sort(byAccountName)
+    : []
+
+  const nameCell = (account: StaffAccount) => (
+    <th scope="row" className={CELL}>
+      <span className="font-semibold">{accountName(account)}</span>
+      {account.fullName && (
+        <span className="block text-micro text-ink-2">{account.email}</span>
+      )}
+    </th>
+  )
+
+  return (
+    <>
+      {heading}
+
+      <div role="status">
+        {notice?.kind === 'done' && (
+          <p className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink">
+            {notice.text}
+          </p>
+        )}
+      </div>
+      <div role="alert">
+        {notice?.kind === 'failed' && (
+          <p className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late">
+            {notice.text}
+          </p>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-2">
+        <section aria-labelledby="admins-heading">
+          <h2 id="admins-heading" className="mb-3 text-h3">
+            Admins
+          </h2>
+          <div className="overflow-x-auto rounded border border-card-line">
+            <table className="w-full border-collapse text-small">
+              <caption className="sr-only">Admins</caption>
+              <thead>
+                <tr>
+                  <TableHeader>Name</TableHeader>
+                  <TableHeader>
+                    <span className="sr-only">Actions</span>
+                  </TableHeader>
+                </tr>
+              </thead>
+              <tbody>
+                {admins.map((account) =>
+                  isConfirming(account, false) ? (
+                    confirmRow(account, false)
+                  ) : (
+                    <tr key={account.userId} className={ROW}>
+                      {nameCell(account)}
+                      <td className={`${NO_WRAP} text-right`}>
+                        {account.userId === data.me ? (
+                          <span className="text-ink-2">You</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirming({
+                                userId: account.userId,
+                                makeAdmin: false,
+                              })
+                            }
+                            className={`${LINK_BUTTON} text-late`}
+                          >
+                            Remove admin
+                            <span className="sr-only">
+                              {' '}
+                              from {accountName(account)}
+                            </span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section aria-labelledby="add-admin-heading">
+          <h2 id="add-admin-heading" className="mb-3 text-h3">
+            Add an admin
+          </h2>
+          <label
+            htmlFor="staff-search"
+            className="mb-1 block text-caption font-semibold"
+          >
+            Name or email
+          </label>
+          <input
+            id="staff-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-describedby="staff-search-hint"
+            className={INPUT}
+          />
+          <p
+            id="staff-search-hint"
+            className="mt-1.5 mb-4 text-small text-ink-2"
+          >
+            They need to have signed in once with their own account. Guest
+            accounts can’t be admins.
+          </p>
+          {query &&
+            (matches.length === 0 ? (
+              <p className="text-small text-ink-2">
+                No one who isn’t already an admin matches “{search.trim()}”.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded border border-card-line">
+                <table className="w-full border-collapse text-small">
+                  <caption className="sr-only">Matching accounts</caption>
+                  <tbody>
+                    {matches.slice(0, MAX_MATCHES).map((account) =>
+                      isConfirming(account, true) ? (
+                        confirmRow(account, true)
+                      ) : (
+                        <tr key={account.userId} className={ROW}>
+                          {nameCell(account)}
+                          <td className={`${NO_WRAP} text-right`}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirming({
+                                  userId: account.userId,
+                                  makeAdmin: true,
+                                })
+                              }
+                              className={`${LINK_BUTTON} text-link`}
+                            >
+                              Make admin
+                              <span className="sr-only">
+                                : {accountName(account)}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                      ),
+                    )}
+                  </tbody>
+                </table>
+                {matches.length > MAX_MATCHES && (
+                  <p className="border-t border-line px-3.5 py-3 text-small text-ink-2">
+                    Showing {MAX_MATCHES} of {matches.length}. Type more of
+                    their name or email to narrow it down.
+                  </p>
+                )}
+              </div>
+            ))}
         </section>
       </div>
     </>

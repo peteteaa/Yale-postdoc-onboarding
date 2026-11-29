@@ -37,8 +37,8 @@ export const VISA_OPTIONS: { value: Visa; label: string; hint: string }[] = [
 ]
 
 /**
- * What Home and the Checklist show to people with no saved profile (guests,
- * and OPA staff trying the postdoc pages), so the pages still have dates.
+ * The sample appointment Home and the Checklist show guests, who can't save a
+ * profile, so the pages still have dates.
  */
 export const PREVIEW_PROFILE: Pick<Profile, 'start' | 'visa'> = {
   start: '2026-09-01',

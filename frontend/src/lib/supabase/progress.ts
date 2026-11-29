@@ -79,33 +79,54 @@ export type MyChecklist = Pick<Profile, 'start' | 'visa'> & {
   /** Ids of the checked-off tasks. */
   done: string[]
   /** Why checking tasks off won't be saved. null when it will be. */
-  unsaved: 'guest' | 'no-profile' | 'load-failed' | null
+  unsaved: 'guest' | null
 }
+
+/**
+ * Their checklist, or why there isn't one to show. Due dates count from the
+ * start date, so without one the pages say why instead of making one up.
+ */
+export type MyChecklistResult =
+  | { kind: 'ready'; checklist: MyChecklist }
+  /** OPA staff who haven't added appointment details. */
+  | { kind: 'staff' }
+  /** Their profile couldn't be loaded. */
+  | { kind: 'load-failed' }
 
 /**
  * The signed-in person's checklist, for Home and the Checklist page. Sends
  * postdocs who haven't added their appointment yet to Settings first. Guests
- * and OPA staff without a profile get PREVIEW_PROFILE, and nothing they check
- * off is saved.
+ * get PREVIEW_PROFILE, and nothing they check off is saved.
  */
-export async function loadMyChecklist(): Promise<MyChecklist> {
+export async function loadMyChecklist(): Promise<MyChecklistResult> {
   const supabase = await createClient()
   const { data } = await supabase.auth.getClaims()
   const claims = data?.claims
   // proxy.ts sends signed-out visitors to /login, so no claims means a guest
   // whose session is gone. Treat them the same.
   if (!claims || claims.is_anonymous === true) {
-    return { ...PREVIEW_PROFILE, done: [], unsaved: 'guest' }
+    return {
+      kind: 'ready',
+      checklist: { ...PREVIEW_PROFILE, done: [], unsaved: 'guest' },
+    }
   }
 
   const progress = await getMyProgress(supabase, claims.sub)
-  if (!progress) return { ...PREVIEW_PROFILE, done: [], unsaved: 'load-failed' }
+  if (!progress) return { kind: 'load-failed' }
   const { profile, done } = progress
   if (profile) {
-    return { start: profile.start, visa: profile.visa, done, unsaved: null }
+    return {
+      kind: 'ready',
+      checklist: {
+        start: profile.start,
+        visa: profile.visa,
+        done,
+        unsaved: null,
+      },
+    }
   }
   if (!(await isAdmin(supabase))) redirect('/settings?setup=1')
-  return { ...PREVIEW_PROFILE, done: [], unsaved: 'no-profile' }
+  return { kind: 'staff' }
 }
 
 /** A row of public.list_accounts(). */

@@ -80,21 +80,23 @@ export async function listEvents(): Promise<PostdocEvent[] | null> {
 }
 
 /**
- * The next `limit` published events, from today on, soonest first. null if
- * they couldn't be loaded.
+ * Published events from today on, soonest first: all of them, or the next
+ * `limit`. null if they couldn't be loaded.
  */
 export async function upcomingEvents(
-  limit: number,
+  limit?: number,
 ): Promise<PostdocEvent[] | null> {
   const supabase = await createClient()
-  const { data, error } = await supabase
+  const query = supabase
     .from('events')
     .select(EVENT_COLUMNS)
     .eq('status', 'published')
     .gte('date', todayInNewHaven())
     .order('date')
     .order('start_time')
-    .limit(limit)
+  const { data, error } = await (limit === undefined
+    ? query
+    : query.limit(limit))
   if (error) {
     console.error('Couldn’t load upcoming events:', error.message)
     return null

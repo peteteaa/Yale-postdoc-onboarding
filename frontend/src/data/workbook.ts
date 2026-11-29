@@ -1610,6 +1610,36 @@ export const SECTIONS = MODULES.flatMap((module) =>
   module.sections.map((section) => ({ module, section })),
 )
 
+/** The sections that have a status: every one except 4.1, which has no questions. */
+export const SECTIONS_WITH_QUESTIONS = SECTIONS.filter(
+  ({ section }) => sectionPrompts(section).length > 0,
+)
+
+/** Each section's status, by section id. Missing means not started. */
+export type WorkbookStatus = Partial<Record<string, SectionStatus | null>>
+
+/** How many sections someone has done and started, out of how many. */
+export function workbookProgress(status: WorkbookStatus) {
+  let done = 0
+  let started = 0
+  for (const { section } of SECTIONS_WITH_QUESTIONS) {
+    const sectionStatus = status[section.id]
+    if (sectionStatus === 'done') done++
+    if (sectionStatus === 'done' || sectionStatus === 'in-progress') started++
+  }
+  return { done, started, total: SECTIONS_WITH_QUESTIONS.length }
+}
+
+/** Each section's status, worked out from someone's answers. */
+export function statusFromAnswers(answers: WorkbookAnswers): WorkbookStatus {
+  return Object.fromEntries(
+    SECTIONS.map(({ section }) => [
+      section.id,
+      sectionStatus(section, answers[section.id]),
+    ]),
+  )
+}
+
 /** A section's page, e.g. /workbook/benefits-policies/wellness. */
 export function sectionHref(moduleId: string, sectionId: string) {
   return `/workbook/${moduleId}/${sectionId}`

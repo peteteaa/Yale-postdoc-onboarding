@@ -68,9 +68,10 @@ export default async function SettingsPage({
           </p>
         )}
         <p className="mb-4.5 text-small text-ink-2">
-          OPA staff can see your name, email, NetID, department, start date and
-          which checklist tasks you’ve done. They never see your workbook
-          answers or IDP.
+          OPA staff can see your name, email, NetID, department, start date,
+          which checklist tasks you’ve done and whether you’ve started or
+          finished each workbook section. They never see your workbook answers
+          or IDP.
         </p>
         {own.kind === 'guest' && (
           <p className="text-small text-ink-2">

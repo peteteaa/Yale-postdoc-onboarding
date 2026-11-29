@@ -15,7 +15,6 @@ type Tab = {
 const TABS: Tab[] = [
   { label: 'Home', to: '/' },
   { label: 'Checklist', to: '/checklist' },
-  { label: 'My first-year plan' },
   { label: 'Workbook', to: '/workbook' },
   { label: 'IDP builder', to: '/idp' },
   { label: 'Events & programs' },

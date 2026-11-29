@@ -200,10 +200,6 @@ export function Home({
             ) : (
               <p className="text-small text-ink-2">Nothing scheduled yet.</p>
             )}
-            {/* TODO: link to My first-year plan once it's built */}
-            <a href="#" className={MORE_LINK}>
-              See your first-year plan
-            </a>
           </section>
 
           <section aria-labelledby="events-h" className={CARD}>

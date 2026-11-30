@@ -1,6 +1,8 @@
-// Ids for linking straight to part of the Workbook or IDP builder page, e.g.
-// from the first-year plan. They come from the paper workbook's numbering, so
-// a link says what the workbook says: "Workbook 3.6.1", "IDP section 4".
+// Ids for linking straight to part of a Workbook section page or the IDP
+// builder, e.g. from the first-year plan. They come from the workbook's
+// numbering, so a link says what the page says: "Workbook 3.5.1", "IDP
+// section 4". workbookHref in data/workbook builds the workbook links, since
+// it knows which section page each number is on.
 
 function slug(text: string): string {
   return text
@@ -10,17 +12,12 @@ function slug(text: string): string {
 }
 
 /**
- * The id of a workbook section or part, from its number: "3.6.1" is
- * "wb-3-6-1". Unnumbered parts go under their section's number, e.g.
- * "3.5 Case Scenario 1".
+ * The id of a workbook section or part, from its number: "3.5.1" is
+ * "wb-3-5-1". Unnumbered parts go under their section's number, e.g.
+ * "3.4 Case Scenario 1".
  */
 export function workbookAnchor(ref: string): string {
   return `wb-${slug(ref)}`
-}
-
-/** A link to a workbook section or part, by its number. */
-export function workbookHref(ref: string): string {
-  return `/workbook#${workbookAnchor(ref)}`
 }
 
 /** The id of a numbered Initial IDP question, 1 to 8. */

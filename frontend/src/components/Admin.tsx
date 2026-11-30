@@ -1,6 +1,10 @@
 'use client'
 
+import { deleteEvent, saveEvent } from '#/app/admin/events/actions'
+import type { EventActionResult } from '#/app/admin/events/actions'
+import { setAdmin } from '#/app/admin/staff/actions'
 import {
+  BUSY,
   Field,
   GHOST_BUTTON,
   INPUT,
@@ -8,14 +12,20 @@ import {
   PRIMARY_BUTTON,
 } from '#/components/Form'
 import { Pill } from '#/components/Pill'
+import { TableScroll } from '#/components/TableScroll'
 import type { Status } from '#/components/StatusIcon'
 import { StatusIcon } from '#/components/StatusIcon'
 import type { PhaseId } from '#/data/checklist'
 import { TASKS } from '#/data/checklist'
-import type { EventCategory, EventStatus, PostdocEvent } from '#/data/events'
-import { EVENT_CATEGORIES, SAMPLE_EVENTS } from '#/data/events'
-import type { PostdocProgress } from '#/data/postdocs'
-import { POSTDOCS, WORKBOOK_MODULES } from '#/data/postdocs'
+import type { EventStatus, PostdocEvent } from '#/data/events'
+import { EVENT_CATEGORIES } from '#/data/events'
+import type {
+  CompletionOverview,
+  NewAccount,
+  PostdocProgress,
+} from '#/data/postdocs'
+import type { WorkbookStatus } from '#/data/workbook'
+import { workbookProgress } from '#/data/workbook'
 import { appliesTo, taskStatus } from '#/lib/checklist'
 import {
   daysBetween,
@@ -24,40 +34,41 @@ import {
   formatTimeRange,
   parseDate,
 } from '#/lib/dates'
+import type { EventForm, EventFormErrors, EventFormField } from '#/lib/events'
+import { BLANK_EVENT_FORM, validateEvent } from '#/lib/events'
+import type { StaffAccount } from '#/lib/supabase/staff'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { createContext, use, useRef, useState } from 'react'
-import type { Dispatch, FormEvent, ReactNode, SetStateAction } from 'react'
-
-// TODO: use the real date. Fixed so the page matches the mockup's sample data.
-const TODAY = parseDate('2026-10-11')
+import { useRef, useState, useTransition } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 
 const VIEWS: { href: string; label: string }[] = [
   { href: '/admin/overview', label: 'Completion overview' },
   { href: '/admin/events', label: 'Events' },
   { href: '/admin/resources', label: 'Resources' },
+  { href: '/admin/staff', label: 'Staff' },
 ]
-
-type EventsState = [PostdocEvent[], Dispatch<SetStateAction<PostdocEvent[]>>]
-
-const EventsContext = createContext<EventsState | null>(null)
 
 /** The staff tabs around each admin page. Used by the admin layout. */
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  // Kept in the layout so edits survive switching pages.
-  // TODO: load from and save to the backend
-  const eventsState = useState(SAMPLE_EVENTS)
 
   return (
-    <EventsContext value={eventsState}>
+    <>
       <nav aria-label="Staff pages" className="border-b border-line">
         <ul className="mx-auto flex max-w-page flex-wrap gap-x-7 px-4 md:px-10">
           {VIEWS.map((option) => (
             <li key={option.href}>
               <Link
                 href={option.href}
-                aria-current={option.href === pathname ? 'page' : undefined}
+                aria-current={
+                  // Also on the pages under it, e.g. a postdoc's page.
+                  pathname === option.href ||
+                  pathname.startsWith(`${option.href}/`)
+                    ? 'page'
+                    : undefined
+                }
                 className="block border-b-3 border-transparent pt-3.5 pb-2.75 text-medium text-ink no-underline hover:border-line aria-[current=page]:border-yale-blue aria-[current=page]:font-semibold"
               >
                 {option.label}
@@ -69,7 +80,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       <main className="mx-auto max-w-page px-4 pt-6 pb-12 md:px-10 md:pt-10 md:pb-18">
         {children}
       </main>
-    </EventsContext>
+    </>
   )
 }
 
@@ -86,88 +97,125 @@ const COLUMNS: { label: string; phases: PhaseId[] }[] = [
   },
 ]
 
-// TODO: from the backend. These cover the whole cohort, not just the rows below.
-const COHORT_TOTALS: {
+type CohortTotal = {
   label: string
   value: string
   detail: string
   percent?: number
   warn?: boolean
-}[] = [
-  {
-    label: 'First-day tasks done',
-    value: '96%',
-    detail: '46 of 48 postdocs',
-    percent: 96,
-  },
-  {
-    label: '30-day checklist done',
-    value: '63%',
-    detail: '30 of 48 postdocs',
-    percent: 63,
-  },
-  {
-    label: 'Have an overdue required task',
-    value: '7',
-    detail: 'postdocs, 4 of them international',
-    warn: true,
-  },
-  {
-    label: 'Started the workbook',
-    value: '81%',
-    detail: '39 of 48 postdocs',
-    percent: 81,
-  },
-]
+}
 
 type ColumnProgress = { done: number; total: number; overdue: boolean }
 
-type Row = {
+/** Sections done and started. null if it couldn't be loaded. */
+type WorkbookCount = ReturnType<typeof workbookProgress> | null
+
+type PostdocRow = {
+  kind: 'postdoc'
   postdoc: PostdocProgress
   /** One per column. null when none of its tasks apply to this postdoc. */
   columns: (ColumnProgress | null)[]
   overdue: boolean
+  workbook: WorkbookCount
 }
 
-function rowFor(postdoc: PostdocProgress): Row {
+/** Signed up but hasn't added their appointment details yet. */
+type NewAccountRow = {
+  kind: 'new-account'
+  account: NewAccount
+  workbook: WorkbookCount
+}
+
+const countWorkbook = (status: WorkbookStatus | null): WorkbookCount =>
+  status && workbookProgress(status)
+
+const notStarted = (workbook: WorkbookCount) => workbook?.started === 0
+
+type Row = PostdocRow | NewAccountRow
+
+/** Their name, or their email if they haven't given one. */
+const nameOf = (row: Row) =>
+  row.kind === 'postdoc'
+    ? row.postdoc.fullName
+    : row.account.fullName || row.account.email
+
+function rowFor(postdoc: PostdocProgress, today: Date): PostdocRow {
   const start = parseDate(postdoc.start)
-  const columns = COLUMNS.map((column, i) => {
+  const doneIds = new Set(postdoc.done)
+  const columns = COLUMNS.map((column) => {
     const tasks = TASKS.filter(
       (task) =>
         column.phases.includes(task.phase) && appliesTo(task, postdoc.visa),
     )
     if (tasks.length === 0) return null
-    const done = Math.min(postdoc.checklistDone[i], tasks.length)
     return {
-      done,
+      done: tasks.filter((task) => doneIds.has(task.id)).length,
       total: tasks.length,
       overdue: tasks.some(
-        (task, j) =>
-          taskStatus(task, { start, today: TODAY, done: j < done }).kind ===
-          'overdue',
+        (task) =>
+          taskStatus(task, { start, today, done: doneIds.has(task.id) })
+            .kind === 'overdue',
       ),
     }
   })
   return {
+    kind: 'postdoc',
     postdoc,
     columns,
     overdue: columns.some((column) => column?.overdue),
+    workbook: countWorkbook(postdoc.workbook),
   }
 }
 
-const ROWS = POSTDOCS.map(rowFor)
-const DEPARTMENTS = [...new Set(POSTDOCS.map((p) => p.department))].sort()
-// 'YYYY-MM' of each start date, oldest first
-const START_MONTHS = [
-  ...new Set(POSTDOCS.map((p) => p.start.slice(0, 7))),
-].sort()
+const isComplete = (column: ColumnProgress | null) =>
+  column === null || column.done === column.total
+
+/**
+ * Totals over every postdoc with appointment details, so filtering the table
+ * doesn't change them.
+ */
+function cohortTotals(rows: PostdocRow[]): CohortTotal[] {
+  const count = rows.length
+  const percentCard = (label: string, n: number): CohortTotal =>
+    count === 0
+      ? { label, value: '—', detail: 'No appointment details yet' }
+      : {
+          label,
+          value: `${Math.round((n / count) * 100)}%`,
+          detail: `${n} of ${count} postdocs`,
+          percent: Math.round((n / count) * 100),
+        }
+  const overdue = rows.filter((row) => row.overdue)
+  return [
+    percentCard(
+      'First-day tasks done',
+      rows.filter((row) => isComplete(row.columns[0])).length,
+    ),
+    percentCard(
+      'Checklist done',
+      rows.filter((row) => row.columns.every(isComplete)).length,
+    ),
+    {
+      label: 'Have an overdue required task',
+      value: String(overdue.length),
+      detail: `postdocs, ${overdue.filter((row) => row.postdoc.visa !== 'domestic').length} of them international`,
+      warn: true,
+    },
+    rows.some((row) => row.workbook === null)
+      ? { label: 'Started the workbook', value: '—', detail: 'Couldn’t load' }
+      : percentCard(
+          'Started the workbook',
+          rows.filter((row) => !notStarted(row.workbook)).length,
+        ),
+  ]
+}
 
 type Filters = {
   search: string
   department: string
   startMonth: string
   group: 'all' | 'international' | 'domestic'
-  status: 'all' | 'overdue' | 'workbook-not-started'
+  status: 'all' | 'overdue' | 'no-details' | 'workbook-not-started'
 }
 
 const NO_FILTERS: Filters = {
@@ -179,12 +227,27 @@ const NO_FILTERS: Filters = {
 }
 
 function matches(row: Row, filters: Filters): boolean {
-  const { postdoc } = row
   const search = filters.search.trim().toLowerCase()
+  const found = (...values: string[]) =>
+    !search || values.some((value) => value.toLowerCase().includes(search))
+
+  if (row.kind === 'new-account') {
+    // They have no department, start date, visa or checklist yet, so only a
+    // search or the "No appointment details" or workbook status finds them.
+    return (
+      found(row.account.fullName, row.account.email) &&
+      filters.department === 'all' &&
+      filters.startMonth === 'all' &&
+      filters.group === 'all' &&
+      (filters.status === 'all' ||
+        filters.status === 'no-details' ||
+        (filters.status === 'workbook-not-started' && notStarted(row.workbook)))
+    )
+  }
+
+  const { postdoc } = row
   return (
-    (!search ||
-      postdoc.name.toLowerCase().includes(search) ||
-      postdoc.netId.includes(search)) &&
+    found(postdoc.fullName, postdoc.netId, postdoc.email) &&
     (filters.department === 'all' ||
       postdoc.department === filters.department) &&
     (filters.startMonth === 'all' ||
@@ -192,55 +255,91 @@ function matches(row: Row, filters: Filters): boolean {
     (filters.group === 'all' ||
       (filters.group === 'international') === (postdoc.visa !== 'domestic')) &&
     (filters.status === 'all' ||
-      (filters.status === 'overdue'
-        ? row.overdue
-        : postdoc.workbookModulesDone === 0))
+      (filters.status === 'overdue' && row.overdue) ||
+      (filters.status === 'workbook-not-started' && notStarted(row.workbook)))
   )
 }
 
-export function OverviewView() {
+/**
+ * /admin/overview. `overview` comes from Supabase (null if it couldn’t be
+ * loaded); `today` is 'YYYY-MM-DD' in New Haven.
+ */
+export function OverviewView({
+  overview,
+  today,
+}: {
+  overview: CompletionOverview | null
+  today: string
+}) {
   const [filters, setFilters] = useState(NO_FILTERS)
   const setFilter = <TKey extends keyof Filters>(
     key: TKey,
     value: Filters[TKey],
   ) => setFilters((prev) => ({ ...prev, [key]: value }))
-  const rows = ROWS.filter((row) => matches(row, filters))
+
+  const todayDate = parseDate(today)
+  const postdocRows = (overview?.postdocs ?? []).map((postdoc) =>
+    rowFor(postdoc, todayDate),
+  )
+  const allRows: Row[] = [
+    ...postdocRows,
+    ...(overview?.newAccounts ?? []).map((account): NewAccountRow => ({
+      kind: 'new-account',
+      account,
+      workbook: countWorkbook(account.workbook),
+    })),
+  ].sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+  const departments = [...new Set(postdocRows.map((r) => r.postdoc.department))]
+    .filter(Boolean)
+    .sort()
+  // 'YYYY-MM' of each start date, oldest first
+  const startMonths = [
+    ...new Set(postdocRows.map((r) => r.postdoc.start.slice(0, 7))),
+  ].sort()
+  const totals = cohortTotals(postdocRows)
+  const rows = allRows.filter((row) => matches(row, filters))
+
+  const heading = (
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <div className="max-w-180">
+        <h1 className="mb-2.5 text-h1 text-yale-blue">Completion overview</h1>
+        <p className="max-w-[65ch] text-lede text-ink-2">
+          Checklist and workbook status for each postdoc. Open someone to see
+          each task or change their appointment details. Workbook answers and
+          IDPs are never shown here.
+        </p>
+      </div>
+      {overview && (
+        <button
+          type="button"
+          className={GHOST_BUTTON}
+          onClick={() => downloadCsv(rows)}
+        >
+          Export CSV
+        </button>
+      )}
+    </div>
+  )
+
+  if (overview === null)
+    return (
+      <>
+        {heading}
+        <p role="alert" className="font-semibold text-late">
+          Couldn’t load postdoc progress. Reload the page to try again.
+        </p>
+      </>
+    )
 
   return (
     <>
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-        <div className="max-w-180">
-          <h1 className="mb-2.5 text-h1 text-yale-blue">Completion overview</h1>
-          <p className="max-w-[65ch] text-lede text-ink-2">
-            Checklist and workbook status for each postdoc. Workbook answers and
-            IDPs are never shown here.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label htmlFor="cohort" className="sr-only">
-            Cohort
-          </label>
-          {/* TODO: load the chosen cohort */}
-          <select id="cohort" className={`${INPUT} w-auto`}>
-            <option>Fall 2026 cohort (48)</option>
-            <option>Summer 2026 cohort (31)</option>
-            <option>All active postdocs (212)</option>
-          </select>
-          <button
-            type="button"
-            className={GHOST_BUTTON}
-            onClick={() => downloadCsv(rows)}
-          >
-            Export CSV
-          </button>
-        </div>
-      </div>
+      {heading}
 
       <ul
         aria-label="Cohort totals"
         className="mb-7.5 grid grid-cols-2 gap-4 md:grid-cols-4"
       >
-        {COHORT_TOTALS.map((total) => (
+        {totals.map((total) => (
           <li
             key={total.label}
             className="rounded border border-card-line bg-paper px-4.5 pt-4.5 pb-4"
@@ -278,7 +377,7 @@ export function OverviewView() {
           <input
             id="filter-search"
             type="search"
-            placeholder="Name or NetID"
+            placeholder="Name, NetID or email"
             value={filters.search}
             onChange={(e) => setFilter('search', e.target.value)}
             className={INPUT}
@@ -291,7 +390,7 @@ export function OverviewView() {
           onChange={(value) => setFilter('department', value)}
           options={[
             { value: 'all', label: 'All departments' },
-            ...DEPARTMENTS.map((d) => ({ value: d, label: d })),
+            ...departments.map((d) => ({ value: d, label: d })),
           ]}
         />
         <SelectFilter
@@ -301,7 +400,7 @@ export function OverviewView() {
           onChange={(value) => setFilter('startMonth', value)}
           options={[
             { value: 'all', label: 'Any month' },
-            ...START_MONTHS.map((month) => ({
+            ...startMonths.map((month) => ({
               value: month,
               label: formatMonth(parseDate(`${month}-01`)),
             })),
@@ -326,12 +425,20 @@ export function OverviewView() {
           options={[
             { value: 'all', label: 'Any status' },
             { value: 'overdue', label: 'Has an overdue task' },
+            { value: 'no-details', label: 'No appointment details' },
             { value: 'workbook-not-started', label: 'Workbook not started' },
           ]}
         />
       </div>
 
-      <div className="overflow-x-auto rounded border border-card-line">
+      {overview.newAccounts === null && (
+        <p role="alert" className="mb-4 text-small text-late">
+          Couldn’t load the people who haven’t added their appointment details
+          yet, so they’re missing below. Reload the page to try again.
+        </p>
+      )}
+
+      <TableScroll label="Postdoc completion status">
         <table className="w-full border-collapse text-small">
           <caption className="sr-only">Postdoc completion status</caption>
           <thead>
@@ -348,63 +455,110 @@ export function OverviewView() {
           </thead>
           <tbody>
             {rows.length > 0 ? (
-              rows.map((row) => (
-                <tr
-                  key={row.postdoc.netId}
-                  className="border-b border-line last:border-b-0 hover:bg-wash"
-                >
-                  {/* TODO: link to the postdoc detail page */}
-                  <th scope="row" className={CELL}>
-                    <span className="font-semibold">{row.postdoc.name}</span>
-                    <span className="block text-micro text-ink-2">
-                      {row.postdoc.netId}
-                    </span>
-                  </th>
-                  <td className={`${CELL} min-w-37.5`}>
-                    {row.postdoc.department}
-                  </td>
-                  <td className={NO_WRAP}>
-                    {formatDate(parseDate(row.postdoc.start))}
-                  </td>
-                  {row.columns.map((column, i) => (
-                    <td key={COLUMNS[i].label} className={CELL}>
-                      <ProgressCell progress={column} />
+              rows.map((row) =>
+                row.kind === 'new-account' ? (
+                  <tr key={row.account.userId} className={ROW}>
+                    <th scope="row" className={CELL}>
+                      <Link
+                        href={`/admin/overview/${row.account.userId}`}
+                        className="font-semibold"
+                      >
+                        {nameOf(row)}
+                      </Link>
+                      {row.account.fullName && (
+                        <span className="block text-micro text-ink-2">
+                          {row.account.email}
+                        </span>
+                      )}
+                    </th>
+                    <td colSpan={2 + COLUMNS.length} className={CELL}>
+                      <span className="text-ink-2">
+                        Hasn’t added appointment details yet
+                      </span>
                     </td>
-                  ))}
-                  <td className={CELL}>
-                    <WorkbookCell done={row.postdoc.workbookModulesDone} />
-                  </td>
-                  <td className={NO_WRAP}>{lastActive(row.postdoc)}</td>
-                </tr>
-              ))
+                    <td className={CELL}>
+                      <WorkbookCell workbook={row.workbook} />
+                    </td>
+                    <td className={NO_WRAP}>
+                      {lastActive(row.account.lastActive, todayDate)}
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={row.postdoc.userId} className={ROW}>
+                    <th scope="row" className={CELL}>
+                      <Link
+                        href={`/admin/overview/${row.postdoc.userId}`}
+                        className="font-semibold"
+                      >
+                        {row.postdoc.fullName}
+                      </Link>
+                      {row.postdoc.netId && (
+                        <span className="block text-micro text-ink-2">
+                          {row.postdoc.netId}
+                        </span>
+                      )}
+                    </th>
+                    <td className={`${CELL} min-w-37.5`}>
+                      {row.postdoc.department}
+                    </td>
+                    <td className={NO_WRAP}>
+                      {formatDate(parseDate(row.postdoc.start))}
+                    </td>
+                    {row.columns.map((column, i) => (
+                      <td key={COLUMNS[i].label} className={CELL}>
+                        <ProgressCell progress={column} />
+                      </td>
+                    ))}
+                    <td className={CELL}>
+                      <WorkbookCell workbook={row.workbook} />
+                    </td>
+                    <td className={NO_WRAP}>
+                      {lastActive(row.postdoc.lastActive, todayDate)}
+                    </td>
+                  </tr>
+                ),
+              )
             ) : (
               <tr>
                 <td colSpan={5 + COLUMNS.length} className={CELL}>
-                  No postdocs match these filters.{' '}
-                  <button
-                    type="button"
-                    onClick={() => setFilters(NO_FILTERS)}
-                    className={`${LINK_BUTTON} text-link`}
-                  >
-                    Clear filters
-                  </button>
+                  {allRows.length === 0 ? (
+                    overview.newAccounts === null ? (
+                      'No postdocs have added their appointment details yet.'
+                    ) : (
+                      'Nobody has signed up yet.'
+                    )
+                  ) : (
+                    <>
+                      No postdocs match these filters.{' '}
+                      <button
+                        type="button"
+                        onClick={() => setFilters(NO_FILTERS)}
+                        className={`${LINK_BUTTON} text-link`}
+                      >
+                        Clear filters
+                      </button>
+                    </>
+                  )}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       <div className="mt-2.5 flex flex-wrap justify-between gap-2.5 text-small text-ink-2">
         <p>
-          {rows.length} shown. Sample data: {POSTDOCS.length} of the 48 postdocs
-          in this cohort.
+          {rows.length} shown of {allRows.length} postdocs.
         </p>
-        <p>Totals above cover the whole cohort.</p>
+        <p>
+          Totals above cover everyone with appointment details, not just the
+          rows shown.
+        </p>
       </div>
     </>
   )
 }
 
+const ROW = 'border-b border-line last:border-b-0 hover:bg-wash'
 // Cells wrap so the tables fit the page. Dates use NO_WRAP so they stay on one line.
 const CELL = 'px-3.5 py-3 text-left align-top'
 const NO_WRAP = `${CELL} whitespace-nowrap`
@@ -494,49 +648,84 @@ function ProgressCell({ progress }: { progress: ColumnProgress | null }) {
   )
 }
 
-function WorkbookCell({ done }: { done: number }) {
-  const status: Status =
-    done === WORKBOOK_MODULES
-      ? 'done'
-      : done > 0
-        ? 'in-progress'
-        : 'not-started'
+function WorkbookCell({ workbook }: { workbook: WorkbookCount }) {
+  if (!workbook) return <span className="text-ink-2">Couldn’t load</span>
   return (
-    <StatusCell status={status}>
-      {done} of {WORKBOOK_MODULES}
+    <StatusCell status={workbookCellStatus(workbook)}>
+      {workbookText(workbook)}
     </StatusCell>
   )
 }
 
-function lastActive(postdoc: PostdocProgress): string {
-  const date = parseDate(postdoc.lastActive)
-  return daysBetween(date, TODAY) === 0 ? 'Today' : formatDate(date)
+function workbookCellStatus({
+  done,
+  started,
+  total,
+}: NonNullable<WorkbookCount>): Status {
+  if (done === total) return 'done'
+  return started === 0 ? 'not-started' : 'in-progress'
 }
 
-/** Downloads the rows as a CSV file, with the same columns as the table. */
+/** "Done", "Not started" or e.g. "6 of 14 sections". */
+function workbookText(workbook: WorkbookCount): string {
+  if (!workbook) return 'Couldn’t load'
+  const status = workbookCellStatus(workbook)
+  if (status === 'done') return 'Done'
+  if (status === 'not-started') return 'Not started'
+  return `${workbook.done} of ${workbook.total} sections`
+}
+
+/** 'YYYY-MM-DD' → "Today" or a date. */
+function lastActive(day: string, today: Date): string {
+  const date = parseDate(day)
+  return daysBetween(date, today) === 0 ? 'Today' : formatDate(date)
+}
+
+/**
+ * Downloads the rows as a CSV file, with the same columns as the table plus
+ * emails.
+ */
 function downloadCsv(rows: Row[]) {
   const header = [
     'Name',
     'NetID',
+    'Email',
     'Department',
     'Start date',
     ...COLUMNS.map((column) => column.label),
-    'Workbook modules done',
+    'Workbook',
     'Last active',
   ]
-  const lines = rows.map(({ postdoc, columns }) => [
-    postdoc.name,
-    postdoc.netId,
-    postdoc.department,
-    postdoc.start,
-    ...columns.map((column) =>
-      column
-        ? `${column.done} of ${column.total}${column.overdue ? ' (overdue)' : ''}`
-        : 'N/A',
-    ),
-    `${postdoc.workbookModulesDone} of ${WORKBOOK_MODULES}`,
-    postdoc.lastActive,
-  ])
+  const lines = rows.map((row) => {
+    if (row.kind === 'new-account') {
+      const { account } = row
+      return [
+        account.fullName,
+        '',
+        account.email,
+        '',
+        '',
+        ...COLUMNS.map(() => 'No appointment details'),
+        workbookText(row.workbook),
+        account.lastActive,
+      ]
+    }
+    const { postdoc, columns } = row
+    return [
+      postdoc.fullName,
+      postdoc.netId,
+      postdoc.email,
+      postdoc.department,
+      postdoc.start,
+      ...columns.map((column) =>
+        column
+          ? `${column.done} of ${column.total}${column.overdue ? ' (overdue)' : ''}`
+          : 'N/A',
+      ),
+      workbookText(row.workbook),
+      postdoc.lastActive,
+    ]
+  })
   const csv = [header, ...lines]
     .map((line) => line.map(csvField).join(','))
     .join('\r\n')
@@ -556,53 +745,27 @@ function csvField(value: string): string {
 
 /* Manage events */
 
-type EventForm = Omit<PostdocEvent, 'id' | 'category' | 'status'> & {
-  category: EventCategory | ''
-}
-type FormField = keyof EventForm
-type FormErrors = Partial<Record<FormField, string>>
-
-const BLANK_FORM: EventForm = {
-  title: '',
-  date: '',
-  start: '',
-  end: '',
-  location: '',
-  category: '',
-  host: 'Office of Postdoctoral Affairs',
-  description: '',
-  link: '',
-}
-
-function validate(form: EventForm): FormErrors {
-  const errors: FormErrors = {}
-  if (!form.title.trim()) errors.title = 'Add a title.'
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) errors.date = 'Choose a date.'
-  if (!form.start) errors.start = 'Add a start time.'
-  if (form.start && form.end && form.end <= form.start)
-    errors.end = 'End time must be after the start time.'
-  if (!form.category)
-    errors.category = 'Choose a category so postdocs can filter for it.'
-  if (form.link.trim() && !/^https:\/\/\S+\.\S+/.test(form.link.trim()))
-    errors.link = 'Use a full link that starts with https://'
-  return errors
-}
+/** The result of the last save or delete. */
+type Notice = { kind: 'done' | 'failed'; text: string }
 
 const byDate = (a: PostdocEvent, b: PostdocEvent) =>
   (a.date + a.start).localeCompare(b.date + b.start)
 
-export function EventsView() {
-  const eventsState = use(EventsContext)
-  if (!eventsState) throw new Error('EventsView must be inside AdminShell')
-  const [events, setEvents] = eventsState
-  const [form, setForm] = useState(BLANK_FORM)
-  const [errors, setErrors] = useState<FormErrors>({})
+/**
+ * /admin/events. `events` comes from Supabase (null if it couldn't be
+ * loaded); saving or deleting reloads it from the server.
+ */
+export function EventsView({ events }: { events: PostdocEvent[] | null }) {
+  const [form, setForm] = useState(BLANK_EVENT_FORM)
+  const [errors, setErrors] = useState<EventFormErrors>({})
   // The event being edited, or null when the form makes a new one.
   const [editingId, setEditingId] = useState<string | null>(null)
   // The event whose delete is waiting for confirmation.
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   // Result of the last action, read out by screen readers.
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<Notice | null>(null)
+  // A save or delete is on its way to Supabase.
+  const [saving, startSaving] = useTransition()
   const titleRef = useRef<HTMLInputElement>(null)
 
   const startForm = (values: EventForm, id: string | null) => {
@@ -615,11 +778,33 @@ export function EventsView() {
   const edit = ({ id, category, ...rest }: PostdocEvent) =>
     startForm({ ...rest, category }, id)
 
+  /** Shows the errors and focuses the first. Returns whether there were any. */
+  const showErrors = (found: EventFormErrors) => {
+    setErrors(found)
+    const firstError = Object.keys(found)[0]
+    if (firstError) document.getElementById(`event-${firstError}`)?.focus()
+    return Boolean(firstError)
+  }
+
+  const failed = (result: Extract<EventActionResult, { ok: false }>) => {
+    if (result.errors) showErrors(result.errors)
+    setNotice(result.message ? { kind: 'failed', text: result.message } : null)
+  }
+
+  /** Closes the delete confirmation and puts focus back on its button. */
+  const cancelDelete = (id: string) => {
+    flushSync(() => setConfirmingId(null))
+    document.getElementById(`delete-event-${id}`)?.focus()
+  }
+
   const remove = (event: PostdocEvent) => {
-    setEvents((prev) => prev.filter((e) => e.id !== event.id))
-    setConfirmingId(null)
-    if (editingId === event.id) startForm(BLANK_FORM, null)
-    setNotice(`Deleted “${event.title}.”`)
+    startSaving(async () => {
+      const result = await deleteEvent(event.id)
+      setConfirmingId(null)
+      if (!result.ok) return failed(result)
+      if (editingId === event.id) startForm(BLANK_EVENT_FORM, null)
+      setNotice({ kind: 'done', text: `Deleted “${event.title}.”` })
+    })
   }
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -627,40 +812,28 @@ export function EventsView() {
     const submitter = (e.nativeEvent as SubmitEvent).submitter
     const status: EventStatus =
       submitter?.dataset.status === 'draft' ? 'draft' : 'published'
-    const found = validate(form)
-    setErrors(found)
-    const firstError = Object.keys(found)[0]
-    if (firstError) {
-      document.getElementById(`event-${firstError}`)?.focus()
-      return
-    }
-    const event: PostdocEvent = {
-      ...form,
-      id: editingId ?? crypto.randomUUID(),
-      title: form.title.trim(),
-      link: form.link.trim(),
-      category: form.category as EventCategory,
-      status,
-    }
-    setEvents((prev) =>
-      editingId
-        ? prev.map((existing) => (existing.id === editingId ? event : existing))
-        : [...prev, event],
-    )
-    setForm(BLANK_FORM)
-    setEditingId(null)
-    setNotice(
-      status === 'published'
-        ? `Published “${event.title}.” Postdocs can see it on Events & programs now.`
-        : `Saved “${event.title}” as a draft. Postdocs can’t see it yet.`,
-    )
+    if (showErrors(validateEvent(form))) return
+    const title = form.title.trim()
+    startSaving(async () => {
+      const result = await saveEvent(editingId, form, status)
+      if (!result.ok) return failed(result)
+      setForm(BLANK_EVENT_FORM)
+      setEditingId(null)
+      setNotice({
+        kind: 'done',
+        text:
+          status === 'published'
+            ? `Published “${title}.” Postdocs can see it on Events & programs now.`
+            : `Saved “${title}” as a draft. Postdocs can’t see it yet.`,
+      })
+    })
   }
 
-  const field = (key: FormField) => ({
+  const field = (key: EventFormField) => ({
     id: `event-${key}`,
     error: errors[key],
   })
-  const setField = (key: FormField, value: string) =>
+  const setField = (key: EventFormField, value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }))
 
   return (
@@ -676,22 +849,29 @@ export function EventsView() {
         <button
           type="button"
           className={PRIMARY_BUTTON}
-          onClick={() => startForm(BLANK_FORM, null)}
+          onClick={() => startForm(BLANK_EVENT_FORM, null)}
         >
           New event
         </button>
       </div>
 
       <div role="status">
-        {notice && (
+        {notice?.kind === 'done' && (
           <p className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink">
-            {notice}
+            {notice.text}
+          </p>
+        )}
+      </div>
+      <div role="alert">
+        {notice?.kind === 'failed' && (
+          <p className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late">
+            {notice.text}
           </p>
         )}
       </div>
 
       <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <div className="overflow-x-auto rounded border border-card-line">
+        <TableScroll label="All events">
           <table className="w-full border-collapse text-small">
             <caption className="sr-only">All events</caption>
             <thead>
@@ -705,14 +885,21 @@ export function EventsView() {
               </tr>
             </thead>
             <tbody>
-              {events.length === 0 && (
+              {events?.length === 0 && (
                 <tr>
                   <td colSpan={4} className={CELL}>
                     No events yet.
                   </td>
                 </tr>
               )}
-              {[...events].sort(byDate).map((event) =>
+              {events === null && (
+                <tr>
+                  <td colSpan={4} className={`${CELL} text-late`}>
+                    Couldn’t load events. Reload the page to try again.
+                  </td>
+                </tr>
+              )}
+              {[...(events ?? [])].sort(byDate).map((event) =>
                 event.id === confirmingId ? (
                   <tr
                     key={event.id}
@@ -730,14 +917,15 @@ export function EventsView() {
                         <button
                           type="button"
                           onClick={() => remove(event)}
-                          className="inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] border-late bg-late px-3 py-1.5 text-small font-semibold text-paper"
+                          disabled={saving}
+                          className={`inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] border-late bg-late px-3 py-1.5 text-small font-semibold text-paper ${BUSY}`}
                         >
                           Delete event
                         </button>
                         <button
                           type="button"
                           autoFocus
-                          onClick={() => setConfirmingId(null)}
+                          onClick={() => cancelDelete(event.id)}
                           className="inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] border-yale-blue bg-paper px-3 py-1.5 text-small font-semibold text-yale-blue hover:bg-tint"
                         >
                           Cancel
@@ -777,6 +965,7 @@ export function EventsView() {
                           Edit<span className="sr-only"> {event.title}</span>
                         </button>
                         <button
+                          id={`delete-event-${event.id}`}
                           type="button"
                           onClick={() => setConfirmingId(event.id)}
                           className={`${LINK_BUTTON} text-late`}
@@ -790,7 +979,7 @@ export function EventsView() {
               )}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
 
         <section
           aria-labelledby="event-form-heading"
@@ -923,21 +1112,23 @@ export function EventsView() {
               <button
                 type="submit"
                 data-status="published"
-                className={PRIMARY_BUTTON}
+                disabled={saving}
+                className={`${PRIMARY_BUTTON} ${BUSY}`}
               >
                 Publish
               </button>
               <button
                 type="submit"
                 data-status="draft"
-                className={GHOST_BUTTON}
+                disabled={saving}
+                className={`${GHOST_BUTTON} ${BUSY}`}
               >
                 Save as draft
               </button>
               {editingId && (
                 <button
                   type="button"
-                  onClick={() => startForm(BLANK_FORM, null)}
+                  onClick={() => startForm(BLANK_EVENT_FORM, null)}
                   className={`${LINK_BUTTON} text-link`}
                 >
                   Cancel
@@ -945,6 +1136,296 @@ export function EventsView() {
               )}
             </div>
           </form>
+        </section>
+      </div>
+    </>
+  )
+}
+
+/* Staff */
+
+const SMALL_BUTTON =
+  'inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] px-3 py-1.5 text-small font-semibold'
+const SMALL_CANCEL = `${SMALL_BUTTON} border-yale-blue bg-paper text-yale-blue hover:bg-tint`
+
+/** How many search results to show when adding an admin. */
+const MAX_MATCHES = 10
+
+const accountName = (account: StaffAccount) => account.fullName || account.email
+const byAccountName = (a: StaffAccount, b: StaffAccount) =>
+  accountName(a).localeCompare(accountName(b))
+
+/**
+ * /admin/staff: who's an admin, and adding or removing admins. `data` is null
+ * if the accounts couldn't be loaded; `data.me` is the signed-in admin's id.
+ */
+export function StaffView({
+  data,
+}: {
+  data: { accounts: StaffAccount[]; me: string } | null
+}) {
+  const [search, setSearch] = useState('')
+  // The change waiting for confirmation.
+  const [confirming, setConfirming] = useState<{
+    userId: string
+    makeAdmin: boolean
+  } | null>(null)
+  // Result of the last change, read out by screen readers.
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [saving, startSaving] = useTransition()
+
+  const change = (account: StaffAccount, makeAdmin: boolean) => {
+    startSaving(async () => {
+      const result = await setAdmin(account.userId, makeAdmin)
+      setConfirming(null)
+      if (!result.ok) {
+        setNotice({ kind: 'failed', text: result.message })
+        return
+      }
+      const name = accountName(account)
+      setNotice({
+        kind: 'done',
+        text: makeAdmin
+          ? `${name} is now an admin.`
+          : `${name} is no longer an admin.`,
+      })
+      if (makeAdmin) setSearch('')
+    })
+  }
+
+  /** Closes the confirmation and puts focus back on the row's button. */
+  const cancelChange = (account: StaffAccount) => {
+    flushSync(() => setConfirming(null))
+    document.getElementById(`admin-change-${account.userId}`)?.focus()
+  }
+
+  /** The confirmation that replaces a row's contents while it's pending. */
+  const confirmRow = (account: StaffAccount, makeAdmin: boolean) => (
+    <tr
+      key={account.userId}
+      className="border-b border-line bg-wash last:border-b-0"
+    >
+      <td colSpan={2} className={CELL}>
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5"
+        >
+          <span>
+            {makeAdmin
+              ? `Make ${accountName(account)} an admin? They’ll see every postdoc’s progress, manage events and resources, and can add or remove admins.`
+              : `Remove admin access from ${accountName(account)}? They lose the staff pages right away.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => change(account, makeAdmin)}
+            disabled={saving}
+            className={`${SMALL_BUTTON} ${BUSY} ${makeAdmin ? 'border-yale-blue bg-yale-blue text-paper' : 'border-late bg-late text-paper'}`}
+          >
+            {makeAdmin ? 'Make admin' : 'Remove admin'}
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => cancelChange(account)}
+            className={SMALL_CANCEL}
+          >
+            Cancel
+          </button>
+        </div>
+      </td>
+    </tr>
+  )
+
+  const isConfirming = (account: StaffAccount, makeAdmin: boolean) =>
+    confirming?.userId === account.userId && confirming.makeAdmin === makeAdmin
+
+  const heading = (
+    <div className="mb-7 max-w-180">
+      <h1 className="mb-2.5 text-h1 text-yale-blue">Staff</h1>
+      <p className="max-w-[65ch] text-lede text-ink-2">
+        Admins can see every postdoc’s progress, manage events and resources,
+        and add or remove other admins. Changes take effect right away.
+      </p>
+    </div>
+  )
+
+  if (data === null)
+    return (
+      <>
+        {heading}
+        <p role="alert" className="font-semibold text-late">
+          Couldn’t load accounts. Reload the page to try again.
+        </p>
+      </>
+    )
+
+  const admins = data.accounts.filter((a) => a.isAdmin).sort(byAccountName)
+  const query = search.trim().toLowerCase()
+  const matches = query
+    ? data.accounts
+        .filter(
+          (a) =>
+            !a.isAdmin &&
+            (a.fullName.toLowerCase().includes(query) ||
+              a.email.toLowerCase().includes(query)),
+        )
+        .sort(byAccountName)
+    : []
+
+  const nameCell = (account: StaffAccount) => (
+    <th scope="row" className={CELL}>
+      <span className="font-semibold">{accountName(account)}</span>
+      {account.fullName && (
+        <span className="block text-micro text-ink-2">{account.email}</span>
+      )}
+    </th>
+  )
+
+  return (
+    <>
+      {heading}
+
+      <div role="status">
+        {notice?.kind === 'done' && (
+          <p className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink">
+            {notice.text}
+          </p>
+        )}
+      </div>
+      <div role="alert">
+        {notice?.kind === 'failed' && (
+          <p className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late">
+            {notice.text}
+          </p>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-2">
+        <section aria-labelledby="admins-heading">
+          <h2 id="admins-heading" className="mb-3 text-h3">
+            Admins
+          </h2>
+          <TableScroll label="Admins">
+            <table className="w-full border-collapse text-small">
+              <caption className="sr-only">Admins</caption>
+              <thead>
+                <tr>
+                  <TableHeader>Name</TableHeader>
+                  <TableHeader>
+                    <span className="sr-only">Actions</span>
+                  </TableHeader>
+                </tr>
+              </thead>
+              <tbody>
+                {admins.map((account) =>
+                  isConfirming(account, false) ? (
+                    confirmRow(account, false)
+                  ) : (
+                    <tr key={account.userId} className={ROW}>
+                      {nameCell(account)}
+                      <td className={`${NO_WRAP} text-right`}>
+                        {account.userId === data.me ? (
+                          <span className="text-ink-2">You</span>
+                        ) : (
+                          <button
+                            id={`admin-change-${account.userId}`}
+                            type="button"
+                            onClick={() =>
+                              setConfirming({
+                                userId: account.userId,
+                                makeAdmin: false,
+                              })
+                            }
+                            className={`${LINK_BUTTON} text-late`}
+                          >
+                            Remove admin
+                            <span className="sr-only">
+                              {' '}
+                              from {accountName(account)}
+                            </span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
+          </TableScroll>
+        </section>
+
+        <section aria-labelledby="add-admin-heading">
+          <h2 id="add-admin-heading" className="mb-3 text-h3">
+            Add an admin
+          </h2>
+          <label
+            htmlFor="staff-search"
+            className="mb-1 block text-caption font-semibold"
+          >
+            Name or email
+          </label>
+          <input
+            id="staff-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-describedby="staff-search-hint"
+            className={INPUT}
+          />
+          <p
+            id="staff-search-hint"
+            className="mt-1.5 mb-4 text-small text-ink-2"
+          >
+            They need to have signed in once with their own account. Guest
+            accounts can’t be admins.
+          </p>
+          {query &&
+            (matches.length === 0 ? (
+              <p className="text-small text-ink-2">
+                No one who isn’t already an admin matches “{search.trim()}”.
+              </p>
+            ) : (
+              <TableScroll label="Matching accounts">
+                <table className="w-full border-collapse text-small">
+                  <caption className="sr-only">Matching accounts</caption>
+                  <tbody>
+                    {matches.slice(0, MAX_MATCHES).map((account) =>
+                      isConfirming(account, true) ? (
+                        confirmRow(account, true)
+                      ) : (
+                        <tr key={account.userId} className={ROW}>
+                          {nameCell(account)}
+                          <td className={`${NO_WRAP} text-right`}>
+                            <button
+                              id={`admin-change-${account.userId}`}
+                              type="button"
+                              onClick={() =>
+                                setConfirming({
+                                  userId: account.userId,
+                                  makeAdmin: true,
+                                })
+                              }
+                              className={`${LINK_BUTTON} text-link`}
+                            >
+                              Make admin
+                              <span className="sr-only">
+                                : {accountName(account)}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                      ),
+                    )}
+                  </tbody>
+                </table>
+                {matches.length > MAX_MATCHES && (
+                  <p className="border-t border-line px-3.5 py-3 text-small text-ink-2">
+                    Showing {MAX_MATCHES} of {matches.length}. Type more of
+                    their name or email to narrow it down.
+                  </p>
+                )}
+              </TableScroll>
+            ))}
         </section>
       </div>
     </>

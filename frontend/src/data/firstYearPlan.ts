@@ -4,13 +4,17 @@
 // worksheet's "IDP Development and Review Timeline". Counted from the start
 // date, like the mockup and the Home page.
 
-import { idpHref, workbookHref } from '#/lib/anchors'
+import { idpHref } from '#/lib/anchors'
 
 /** Where a step's work happens: a workbook section or the IDP builder. */
-export type PlanLink = {
-  label: string
-  href: string
-}
+export type PlanLink =
+  | { label: string; href: string }
+  /**
+   * A workbook section or part by its number. The page turns it into a link
+   * on the server (planWorkbookHrefs), so the browser doesn't need the
+   * workbook's content to know which section page it's on.
+   */
+  | { label: string; workbookRef: string }
 
 export type PlanWeek = {
   /** 1 to 12 */
@@ -45,7 +49,7 @@ export type PlanStage =
 /** A workbook section or part, by its number, e.g. wb('3.5.1'). */
 const wb = (ref: string): PlanLink => ({
   label: `Workbook ${ref}`,
-  href: workbookHref(ref),
+  workbookRef: ref,
 })
 /** IDP builder questions, starting at question `first`. */
 const idp = (label: string, first?: number): PlanLink => ({
@@ -215,4 +219,13 @@ export const PLAN_STAGES: PlanStage[] = [
       'Update your IDP for next year',
     ],
   },
+]
+
+/** Every workbook number the plan links to. */
+export const PLAN_WORKBOOK_REFS = [
+  ...new Set(
+    PLAN_STAGES.flatMap((stage) =>
+      stage.kind === 'weeks' ? stage.weeks.flatMap((w) => w.links) : [],
+    ).flatMap((link) => ('workbookRef' in link ? [link.workbookRef] : [])),
+  ),
 ]

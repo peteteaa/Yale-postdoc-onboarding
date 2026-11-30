@@ -10,6 +10,7 @@ import {
   sectionPrompts,
 } from '#/data/workbook'
 import { createClient } from '#/lib/supabase/server'
+import { saveSectionStatus } from '#/lib/workbook'
 
 /** `value` as an answer to `prompt`, or null if it isn't a valid one. */
 function cleanAnswer(prompt: AnswerPrompt, value: unknown): Answer | null {
@@ -127,6 +128,10 @@ export async function saveAnswers(
   if (error) {
     console.error('Saving workbook answers failed:', error)
     return { ok: false }
+  }
+  // So OPA staff can see how far along they are. Guests don't have a status.
+  if (data.claims.is_anonymous !== true) {
+    await saveSectionStatus(supabase, userId, section)
   }
   return { ok: true }
 }

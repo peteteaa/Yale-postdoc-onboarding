@@ -4,7 +4,7 @@ import { ResourcesEditor } from '#/components/ResourcesEditor'
 import { getResources } from '#/lib/resources'
 
 export const metadata: Metadata = {
-  title: 'Resources | Yale University',
+  title: 'Manage resources | Yale University',
 }
 
 // proxy.ts only lets admins into /admin, and saving checks again.

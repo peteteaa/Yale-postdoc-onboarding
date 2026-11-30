@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 
 import { IdpBuilder } from '#/components/IdpBuilder'
+import { IDP_QUESTIONS } from '#/data/idp'
+import { workbookHref } from '#/data/workbook'
 import { getCurrentUser } from '#/lib/auth'
 import { getIdpAnswers } from '#/lib/idp'
 
@@ -21,8 +23,19 @@ export default async function IdpPage() {
       ? user.name
       : ''
 
+  // The section page of each workbook number the questions draw on, found
+  // here so the workbook's content isn't sent to the browser. workbookHref
+  // throws for a number the workbook doesn't have.
+  const workbookHrefs = Object.fromEntries(
+    IDP_QUESTIONS.flatMap((q) => q.from ?? []).map((ref) => [
+      ref,
+      workbookHref(ref),
+    ]),
+  )
+
   return (
     <IdpBuilder
+      workbookHrefs={workbookHrefs}
       savedAnswers={saved.answers}
       loadError={Boolean(saved.error)}
       defaultName={name}

@@ -9,6 +9,7 @@ import {
   LINK_BUTTON,
   PRIMARY_BUTTON,
 } from '#/components/Form'
+import { TableScroll } from '#/components/TableScroll'
 import type { Resource, ResourceTopic } from '#/data/resources'
 import { RESOURCE_TOPICS } from '#/data/resources'
 import type {
@@ -23,6 +24,7 @@ import {
 } from '#/lib/resource-form'
 import { useRef, useState, useTransition } from 'react'
 import type { FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 
 const CELL = 'px-3.5 py-3 text-left align-top'
 const HEADER = `${CELL} border-b border-line bg-wash text-label-sm font-semibold tracking-label text-ink-2 uppercase`
@@ -163,7 +165,7 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
             </select>
           </div>
 
-          <div className="overflow-x-auto rounded border border-card-line">
+          <TableScroll label="Resources">
             <table className="w-full border-collapse text-small">
               <caption className="sr-only">Resources</caption>
               <thead>
@@ -214,7 +216,15 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
                             type="button"
                             autoFocus
                             disabled={removing}
-                            onClick={() => setConfirmingId(null)}
+                            onClick={() => {
+                              // Put focus back on the row's Remove button
+                              flushSync(() => setConfirmingId(null))
+                              document
+                                .getElementById(
+                                  `remove-resource-${resource.id}`,
+                                )
+                                ?.focus()
+                            }}
                             className="inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] border-yale-blue bg-paper px-3 py-1.5 text-small font-semibold text-yale-blue hover:bg-tint"
                           >
                             Cancel
@@ -255,6 +265,7 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
                             <span className="sr-only"> {resource.name}</span>
                           </button>
                           <button
+                            id={`remove-resource-${resource.id}`}
                             type="button"
                             onClick={() => setConfirmingId(resource.id)}
                             className={`${LINK_BUTTON} text-late`}
@@ -269,7 +280,7 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
                 )}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         </div>
 
         <section

@@ -4,11 +4,11 @@ import { PRIMARY_BUTTON } from '#/components/Form'
 import { Pill } from '#/components/Pill'
 import type { Status } from '#/components/StatusIcon'
 import { StatusIcon } from '#/components/StatusIcon'
-import type { Visa } from '#/data/checklist'
 import { TASKS } from '#/data/checklist'
 import type { PlanStage, PlanWeek } from '#/data/firstYearPlan'
 import { PLAN_STAGES } from '#/data/firstYearPlan'
 import { appliesTo } from '#/lib/checklist'
+import type { MyChecklist } from '#/lib/supabase/progress'
 import {
   addDays,
   addMonths,
@@ -18,10 +18,6 @@ import {
 } from '#/lib/dates'
 import Link from 'next/link'
 import { Fragment, useState } from 'react'
-
-// TODO: from the signed-in postdoc's profile. Same as the Home page.
-const START_DATE = parseDate('2026-09-01')
-const VISA: Visa = 'j1'
 
 const CARD =
   'min-w-0 rounded border border-card-line bg-paper p-4.5 shadow-card md:p-6'
@@ -45,6 +41,12 @@ function formatRange(first: Date, last: Date): string {
     : `${formatDate(first)} – ${formatDate(last)}`
 }
 
+/** "today", "in 1 day", "in 8 days" */
+function daysAway(days: number): string {
+  if (days === 0) return 'today'
+  return `in ${days} ${days === 1 ? 'day' : 'days'}`
+}
+
 /** Where a stage starts, and the date shown above its title. */
 function stageDates(stage: PlanStage, start: Date) {
   if (stage.kind === 'checkpoint') {
@@ -60,9 +62,19 @@ function stageDates(stage: PlanStage, start: Date) {
   }
 }
 
-export function FirstYearPlan({ today: todayIso }: { today: string }) {
+export function FirstYearPlan({
+  today: todayIso,
+  checklist,
+  workbookHrefs,
+}: {
+  today: string
+  /** Their start date, visa and checked-off tasks, as on Home. */
+  checklist: MyChecklist
+  /** Each workbook number the plan links to, and its section page. */
+  workbookHrefs: Record<string, string>
+}) {
   const today = parseDate(todayIso)
-  const start = START_DATE
+  const start = parseDate(checklist.start)
   const day = daysBetween(start, today) + 1
   const week = Math.floor((day - 1) / 7) + 1
   const inWeeks = day >= 1 && week >= 1 && week <= 12
@@ -77,10 +89,11 @@ export function FirstYearPlan({ today: todayIso }: { today: string }) {
       return next
     })
 
-  // TODO: share saved progress with the Checklist page. None is done until
-  // there's a backend.
-  const checklistTotal = TASKS.filter((task) => appliesTo(task, VISA)).length
-  const checklistDone = 0
+  const tasks = TASKS.filter((task) => appliesTo(task, checklist.visa))
+  const checklistTotal = tasks.length
+  const checklistDone = tasks.filter((task) =>
+    checklist.done.includes(task.id),
+  ).length
 
   const stageStatus = (stage: PlanStage): Status => {
     const dates = stageDates(stage, start)
@@ -180,6 +193,7 @@ export function FirstYearPlan({ today: todayIso }: { today: string }) {
                         <ul className="mt-2.5">
                           {stage.weeks.map((w) => (
                             <WeekRow
+                              workbookHrefs={workbookHrefs}
                               key={w.week}
                               week={w}
                               range={weekRange(start, w.week)}
@@ -218,8 +232,8 @@ export function FirstYearPlan({ today: todayIso }: { today: string }) {
                   <dd className="mt-0.5 font-semibold">
                     {nextMilestone.title}
                     <br />
-                    {formatDate(nextDate, true)} · in{' '}
-                    {daysBetween(today, nextDate)} days
+                    {formatDate(nextDate, true)} ·{' '}
+                    {daysAway(daysBetween(today, nextDate))}
                   </dd>
                 </div>
               )}
@@ -262,6 +276,7 @@ export function FirstYearPlan({ today: todayIso }: { today: string }) {
 }
 
 function WeekRow({
+  workbookHrefs,
   week,
   range,
   now,
@@ -269,6 +284,7 @@ function WeekRow({
   done,
   onToggle,
 }: {
+  workbookHrefs: Record<string, string>
   week: PlanWeek
   range: [Date, Date]
   now: boolean
@@ -306,9 +322,15 @@ function WeekRow({
           <span>
             ·{' '}
             {week.links.map((link, i) => (
-              <Fragment key={link.href + link.label}>
+              <Fragment key={link.label}>
                 {i > 0 && ', '}
-                <Link href={link.href}>{link.label}</Link>
+                <Link
+                  href={
+                    'href' in link ? link.href : workbookHrefs[link.workbookRef]
+                  }
+                >
+                  {link.label}
+                </Link>
               </Fragment>
             ))}
           </span>

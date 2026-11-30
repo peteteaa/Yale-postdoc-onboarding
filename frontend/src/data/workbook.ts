@@ -3,6 +3,7 @@
 // worksheet isn't here: it's for the IDP Builder page.
 
 import type { ResourceTopic } from '#/data/resources'
+import { workbookAnchor } from '#/lib/anchors'
 
 /** What every kind of prompt has. */
 type PromptBase = {
@@ -45,6 +46,8 @@ export type PickPrompt = PromptBase & {
   allowOwn: boolean
   /** Chips for short options (the default), or a checklist for long ones. */
   layout?: 'chips' | 'checklist'
+  /** A to-do list: answered only once every item is ticked. */
+  todo?: boolean
   /** Web pages for some of the options, by option. Shown in checklists. */
   links?: Record<string, string>
 }
@@ -179,20 +182,6 @@ export function partRef(
   return /^\d/.test(part.ref) ? part.ref : `${section.ref} ${part.ref}`
 }
 
-/** Every workbook number there's an anchor for, e.g. "2.2" and "3.5.1". */
-export function workbookRefs(): Set<string> {
-  return new Set(
-    MODULES.flatMap((module) =>
-      module.sections.flatMap((section) => [
-        section.ref,
-        ...(section.parts ?? []).flatMap(
-          (part) => partRef(section, part) ?? [],
-        ),
-      ]),
-    ),
-  )
-}
-
 /** A bulleted list to read, like tips or reflection questions, or links. */
 export type InfoList = {
   heading?: string
@@ -219,6 +208,58 @@ export function sectionPrompts(section: WorkbookSection): AnswerPrompt[] {
         )
       : [prompt],
   )
+}
+
+/** How far along someone is with a section. */
+export type SectionStatus = 'done' | 'in-progress' | 'not-started'
+
+const filled = (text: string | undefined) => (text ?? '').trim() !== ''
+
+/** Whether `answer` fully answers `prompt`. */
+function isAnswered(prompt: AnswerPrompt, answer: Answer | undefined) {
+  switch (prompt.kind) {
+    case 'text':
+    case 'date':
+    case 'choice':
+      return typeof answer === 'string' && filled(answer)
+    case 'pick':
+      if (!Array.isArray(answer)) return false
+      return prompt.todo
+        ? prompt.options.every((option) => answer.includes(option))
+        : answer.length >= (prompt.min ?? 1)
+    case 'table':
+      // Every box filled.
+      return (
+        Array.isArray(answer) &&
+        answer.length === prompt.rows * prompt.columns.length &&
+        answer.every(filled)
+      )
+  }
+}
+
+/**
+ * A section is done once every question showing is answered, leaving out
+ * ones marked optional. Null for sections with nothing to answer.
+ */
+export function sectionStatus(
+  section: WorkbookSection,
+  answers: SectionAnswers = {},
+): SectionStatus | null {
+  const showing = sectionPrompts(section).filter(
+    (prompt) =>
+      !prompt.showIf ||
+      answers[prompt.showIf.promptId] === prompt.showIf.answer,
+  )
+  if (showing.length === 0) return null
+  const required = showing.filter((p) => !(p.kind === 'text' && p.optional))
+  if (required.every((prompt) => isAnswered(prompt, answers[prompt.id]))) {
+    return 'done'
+  }
+  const started = showing.some((prompt) => {
+    const answer = answers[prompt.id]
+    return typeof answer === 'string' ? filled(answer) : answer?.some(filled)
+  })
+  return started ? 'in-progress' : 'not-started'
 }
 
 /** One of the workbook's top-level sections, e.g. Section 1. */
@@ -1470,6 +1511,7 @@ export const MODULES: WorkbookModule[] = [
                 hint: 'Suggestion: Block off 30–60 minutes to do this. Complete this in Week 5.',
                 allowOwn: false,
                 layout: 'checklist',
+                todo: true,
                 options: [
                   'Fill out “Add more detail” under Project Title(s) or Research Area(s) with full details about your role’s responsibilities & projects',
                   'Fill out “Add more detail” under Identify Your Postdoc Goals with more details about your goal(s)',
@@ -1482,6 +1524,7 @@ export const MODULES: WorkbookModule[] = [
                 hint: 'Suggestion: Block off 30–60 minutes to do this. Complete this in Week 6.',
                 allowOwn: false,
                 layout: 'checklist',
+                todo: true,
                 options: [
                   'Fill out Boundary Setting & Time Management and check out the time management resources',
                   'Check in on your wellness goals and accountability: make adjustments and/or explore further resources as needed',
@@ -1494,6 +1537,7 @@ export const MODULES: WorkbookModule[] = [
                 hint: 'Suggestion: Block off 30 minutes to do this. Complete this in Week 7.',
                 allowOwn: false,
                 layout: 'checklist',
+                todo: true,
                 options: [
                   'Reflect on events or groups you’ve engaged with thus far in terms of socializing and community',
                   'Decide and sign up for an event either with the same group or try out a new one',
@@ -1506,6 +1550,7 @@ export const MODULES: WorkbookModule[] = [
                 hint: 'Reflect on your skills development and career discernment activities thus far. Suggestion: Block off 60–90 minutes to do this. Complete this in Week 8.',
                 allowOwn: false,
                 layout: 'checklist',
+                todo: true,
                 options: [
                   'Look back at the skills areas and resources/initial actions in Mentorship & Your Skills Development, along with the next career steps you are considering. Make any changes to what skills you wish to prioritize for development.',
                   // The workbook has "identify: what kinds of resources do you
@@ -1530,6 +1575,7 @@ export const MODULES: WorkbookModule[] = [
                 hint: 'Suggestion: Block off 30–60 minutes to do this. Complete this in Week 9.',
                 allowOwn: false,
                 layout: 'checklist',
+                todo: true,
                 // The workbook says "Fill our".
                 options: [
                   'Schedule the Initial IDP meeting with your faculty mentor',
@@ -1544,6 +1590,7 @@ export const MODULES: WorkbookModule[] = [
                 hint: 'Suggestion: Block off 60–90 minutes to do this. Complete this in Week 10.',
                 allowOwn: false,
                 layout: 'checklist',
+                todo: true,
                 options: [
                   'Fill out sections 4, 5, 6, 7 and 8 of your Initial IDP',
                 ],
@@ -1555,6 +1602,7 @@ export const MODULES: WorkbookModule[] = [
                 hint: 'Suggestion: Block off 30–60 minutes to do this. Complete this in Week 11.',
                 allowOwn: false,
                 layout: 'checklist',
+                todo: true,
                 options: [
                   'Now knowing more about your faculty mentor and your own needs, fill out Identifying Your Specific Mentoring Needs (or note down your own additional/different needs)',
                   'Continue filling in Developing Your Mentoring Team with any additional mentors',
@@ -1568,6 +1616,7 @@ export const MODULES: WorkbookModule[] = [
                 hint: 'Suggestion: Block off 60–90 minutes to do this. Complete this in Week 12.',
                 allowOwn: false,
                 layout: 'checklist',
+                todo: true,
                 // The workbook says "Share Initial IDP".
                 options: [
                   'Make any final inputs or changes to your Initial IDP',
@@ -1582,3 +1631,82 @@ export const MODULES: WorkbookModule[] = [
     ],
   },
 ]
+
+/** Every section in order, with its module. */
+export const SECTIONS = MODULES.flatMap((module) =>
+  module.sections.map((section) => ({ module, section })),
+)
+
+/** The sections that have a status: every one except 4.1, which has no questions. */
+export const SECTIONS_WITH_QUESTIONS = SECTIONS.filter(
+  ({ section }) => sectionPrompts(section).length > 0,
+)
+
+/** Each section's status, by section id. Missing means not started. */
+export type WorkbookStatus = Partial<Record<string, SectionStatus | null>>
+
+/** How many sections someone has done and started, out of how many. */
+export function workbookProgress(status: WorkbookStatus) {
+  let done = 0
+  let started = 0
+  for (const { section } of SECTIONS_WITH_QUESTIONS) {
+    const sectionStatus = status[section.id]
+    if (sectionStatus === 'done') done++
+    if (sectionStatus === 'done' || sectionStatus === 'in-progress') started++
+  }
+  return { done, started, total: SECTIONS_WITH_QUESTIONS.length }
+}
+
+/** Each section's status, worked out from someone's answers. */
+export function statusFromAnswers(answers: WorkbookAnswers): WorkbookStatus {
+  return Object.fromEntries(
+    SECTIONS.map(({ section }) => [
+      section.id,
+      sectionStatus(section, answers[section.id]),
+    ]),
+  )
+}
+
+/** A section's page, e.g. /workbook/benefits-policies/wellness. */
+export function sectionHref(moduleId: string, sectionId: string) {
+  return `/workbook/${moduleId}/${sectionId}`
+}
+
+/** The section with this page, if there is one. */
+export function findSection(moduleId: string, sectionId: string) {
+  return SECTIONS.find(
+    ({ module, section }) => module.id === moduleId && section.id === sectionId,
+  )
+}
+
+/**
+ * The first of `sections` that has questions and isn't done, or the first
+ * section if they're all done.
+ */
+export function firstUnfinished(
+  sections: typeof SECTIONS,
+  answers: WorkbookAnswers,
+) {
+  return (
+    sections.find(({ section }) => {
+      const status = sectionStatus(section, answers[section.id])
+      return status !== null && status !== 'done'
+    }) ?? sections[0]
+  )
+}
+
+/**
+ * A link to a workbook section or part by its number: "2.2" is the 2.2
+ * section's page, and "3.5.1" is 3.5's page, scrolled to 3.5.1. Throws for a
+ * number the workbook doesn't have, so a link can't point nowhere.
+ */
+export function workbookHref(ref: string): string {
+  for (const { module, section } of SECTIONS) {
+    const page = sectionHref(module.id, section.id)
+    if (section.ref === ref) return page
+    for (const part of section.parts ?? [])
+      if (partRef(section, part) === ref)
+        return `${page}#${workbookAnchor(ref)}`
+  }
+  throw new Error(`The workbook has no section ${ref}.`)
+}

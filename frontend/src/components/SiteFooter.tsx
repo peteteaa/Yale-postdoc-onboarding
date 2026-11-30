@@ -1,7 +1,7 @@
 // TODO: real link URLs
 const LINKS = [
   { label: 'Contact OPA', href: '#' },
-  { label: 'Accessibility', href: '#' },
+  { label: 'Accessibility', href: '/accessibility' },
   { label: 'Privacy policy', href: '#' },
 ]
 

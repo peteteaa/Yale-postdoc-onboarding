@@ -20,6 +20,7 @@ import {
 import { formatDate, parseDate, todayInNewHaven } from '#/lib/dates'
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 /** A built PDF waiting in the preview dialog. */
 type Preview = { url: string; fileName: string }
@@ -94,14 +95,19 @@ export function IdpBuilder({
     }
   }
 
+  const downloadRef = useRef<HTMLButtonElement>(null)
   const closePreview = () => {
     if (preview) URL.revokeObjectURL(preview.url)
-    setPreview(null)
+    // Remove the dialog first: until it's gone the rest of the page is inert
+    // and can't take focus. Then put focus back where it was (WCAG 2.4.3).
+    flushSync(() => setPreview(null))
+    downloadRef.current?.focus()
   }
 
   const downloadButton = (
     <div className="grid justify-items-start gap-2">
       <button
+        ref={downloadRef}
         type="button"
         onClick={openPreview}
         disabled={exporting}

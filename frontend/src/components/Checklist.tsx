@@ -48,8 +48,19 @@ export function Checklist({
     unsaved === null,
   )
   const [filter, setFilter] = useState<Filter>('all')
+  // Tasks checked off while "Still to do" is showing stay listed until the
+  // filter changes, so the checkbox, and keyboard focus with it, doesn't
+  // vanish (WCAG 2.4.3).
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set())
 
-  const toggle = (id: string) => mark(id, !done.has(id))
+  const changeFilter = (next: Filter) => {
+    setFilter(next)
+    setKept(new Set())
+  }
+  const toggle = (id: string) => {
+    if (filter === 'open') setKept((prev) => new Set(prev).add(id))
+    mark(id, !done.has(id))
+  }
 
   const rows: Row[] = TASKS.filter((task) => appliesTo(task, visa)).map(
     (task) => ({
@@ -91,7 +102,7 @@ export function Checklist({
           label="Show tasks"
           options={FILTERS}
           value={filter}
-          onChange={setFilter}
+          onChange={changeFilter}
         />
         <p className="text-small text-ink-2">
           Due dates are based on your start date, {formatDate(start, true)}.{' '}
@@ -105,6 +116,7 @@ export function Checklist({
           phase={phase}
           rows={phaseRows}
           filter={filter}
+          kept={kept}
           headingLevel={2}
           onToggle={toggle}
         />
@@ -113,7 +125,9 @@ export function Checklist({
       {international.length > 0 && (
         <>
           <div className="mt-11 mb-5.5 rounded bg-wash px-6 py-5">
-            <h2 className="mb-3 text-h2">International scholars</h2>
+            <h2 id="intl-heading" className="mb-3 text-h2">
+              International scholars
+            </h2>
             <p className="text-small text-ink-2">
               {VISA_NOTE[visa]}{' '}
               <Link href="/settings#appointment">Change this in Settings</Link>.
@@ -125,6 +139,7 @@ export function Checklist({
               phase={phase}
               rows={phaseRows}
               filter={filter}
+              kept={kept}
               headingLevel={3}
               onToggle={toggle}
             />
@@ -139,12 +154,15 @@ function PhaseSection({
   phase,
   rows,
   filter,
+  kept,
   headingLevel,
   onToggle,
 }: {
   phase: Phase
   rows: Row[]
   filter: Filter
+  /** Done tasks to keep showing under "Still to do". */
+  kept: ReadonlySet<string>
   headingLevel: 2 | 3
   onToggle: (taskId: string) => void
 }) {
@@ -160,14 +178,24 @@ function PhaseSection({
   const shown = rows.filter(
     (row) =>
       filter === 'all' ||
-      (filter === 'open' && row.status.kind !== 'done') ||
+      (filter === 'open' &&
+        (row.status.kind !== 'done' || kept.has(row.task.id))) ||
       (filter === 'required' && row.task.required),
   )
   const Heading = headingLevel === 2 ? 'h2' : 'h3'
   const headingId = `phase-${phase.id}`
 
   return (
-    <section aria-labelledby={headingId} className="mb-8.5">
+    // International phases share titles with the others ("First 30 days"), so
+    // their names start with the group's for screen readers' landmark lists.
+    <section
+      aria-labelledby={
+        phase.group === 'international'
+          ? `intl-heading ${headingId}`
+          : headingId
+      }
+      className="mb-8.5"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b-2 border-ink pb-2">
         <Heading
           id={headingId}

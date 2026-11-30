@@ -12,6 +12,7 @@ import {
   PRIMARY_BUTTON,
 } from '#/components/Form'
 import { Pill } from '#/components/Pill'
+import { TableScroll } from '#/components/TableScroll'
 import type { Status } from '#/components/StatusIcon'
 import { StatusIcon } from '#/components/StatusIcon'
 import type { PhaseId } from '#/data/checklist'
@@ -40,6 +41,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useRef, useState, useTransition } from 'react'
 import type { FormEvent, ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 
 const VIEWS: { href: string; label: string }[] = [
   { href: '/admin/overview', label: 'Completion overview' },
@@ -436,7 +438,7 @@ export function OverviewView({
         </p>
       )}
 
-      <div className="overflow-x-auto rounded border border-card-line">
+      <TableScroll label="Postdoc completion status">
         <table className="w-full border-collapse text-small">
           <caption className="sr-only">Postdoc completion status</caption>
           <thead>
@@ -542,7 +544,7 @@ export function OverviewView({
             )}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       <div className="mt-2.5 flex flex-wrap justify-between gap-2.5 text-small text-ink-2">
         <p>
           {rows.length} shown of {allRows.length} postdocs.
@@ -789,6 +791,12 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
     setNotice(result.message ? { kind: 'failed', text: result.message } : null)
   }
 
+  /** Closes the delete confirmation and puts focus back on its button. */
+  const cancelDelete = (id: string) => {
+    flushSync(() => setConfirmingId(null))
+    document.getElementById(`delete-event-${id}`)?.focus()
+  }
+
   const remove = (event: PostdocEvent) => {
     startSaving(async () => {
       const result = await deleteEvent(event.id)
@@ -863,7 +871,7 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
       </div>
 
       <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <div className="overflow-x-auto rounded border border-card-line">
+        <TableScroll label="All events">
           <table className="w-full border-collapse text-small">
             <caption className="sr-only">All events</caption>
             <thead>
@@ -917,7 +925,7 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
                         <button
                           type="button"
                           autoFocus
-                          onClick={() => setConfirmingId(null)}
+                          onClick={() => cancelDelete(event.id)}
                           className="inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] border-yale-blue bg-paper px-3 py-1.5 text-small font-semibold text-yale-blue hover:bg-tint"
                         >
                           Cancel
@@ -957,6 +965,7 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
                           Edit<span className="sr-only"> {event.title}</span>
                         </button>
                         <button
+                          id={`delete-event-${event.id}`}
                           type="button"
                           onClick={() => setConfirmingId(event.id)}
                           className={`${LINK_BUTTON} text-late`}
@@ -970,7 +979,7 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
               )}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
 
         <section
           aria-labelledby="event-form-heading"
@@ -1184,6 +1193,12 @@ export function StaffView({
     })
   }
 
+  /** Closes the confirmation and puts focus back on the row's button. */
+  const cancelChange = (account: StaffAccount) => {
+    flushSync(() => setConfirming(null))
+    document.getElementById(`admin-change-${account.userId}`)?.focus()
+  }
+
   /** The confirmation that replaces a row's contents while it's pending. */
   const confirmRow = (account: StaffAccount, makeAdmin: boolean) => (
     <tr
@@ -1211,7 +1226,7 @@ export function StaffView({
           <button
             type="button"
             autoFocus
-            onClick={() => setConfirming(null)}
+            onClick={() => cancelChange(account)}
             className={SMALL_CANCEL}
           >
             Cancel
@@ -1290,7 +1305,7 @@ export function StaffView({
           <h2 id="admins-heading" className="mb-3 text-h3">
             Admins
           </h2>
-          <div className="overflow-x-auto rounded border border-card-line">
+          <TableScroll label="Admins">
             <table className="w-full border-collapse text-small">
               <caption className="sr-only">Admins</caption>
               <thead>
@@ -1313,6 +1328,7 @@ export function StaffView({
                           <span className="text-ink-2">You</span>
                         ) : (
                           <button
+                            id={`admin-change-${account.userId}`}
                             type="button"
                             onClick={() =>
                               setConfirming({
@@ -1335,7 +1351,7 @@ export function StaffView({
                 )}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         </section>
 
         <section aria-labelledby="add-admin-heading">
@@ -1369,7 +1385,7 @@ export function StaffView({
                 No one who isn’t already an admin matches “{search.trim()}”.
               </p>
             ) : (
-              <div className="overflow-x-auto rounded border border-card-line">
+              <TableScroll label="Matching accounts">
                 <table className="w-full border-collapse text-small">
                   <caption className="sr-only">Matching accounts</caption>
                   <tbody>
@@ -1381,6 +1397,7 @@ export function StaffView({
                           {nameCell(account)}
                           <td className={`${NO_WRAP} text-right`}>
                             <button
+                              id={`admin-change-${account.userId}`}
                               type="button"
                               onClick={() =>
                                 setConfirming({
@@ -1407,7 +1424,7 @@ export function StaffView({
                     their name or email to narrow it down.
                   </p>
                 )}
-              </div>
+              </TableScroll>
             ))}
         </section>
       </div>

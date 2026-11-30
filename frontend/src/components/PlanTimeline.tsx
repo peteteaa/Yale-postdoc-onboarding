@@ -4,6 +4,7 @@ import { Pill } from '#/components/Pill'
 import type { Status } from '#/components/StatusIcon'
 import type { PlanPointView } from '#/lib/plan'
 import { formatDate } from '#/lib/dates'
+import Link from 'next/link'
 import { useEffect, useRef } from 'react'
 
 /**
@@ -37,10 +38,9 @@ export function PlanTimeline({
         <h2 id="plan-h" className="text-h3">
           My first-year plan
         </h2>
-        {/* TODO: link to My first-year plan once it's built */}
-        <a href="#" className="text-small font-semibold">
+        <Link href="/first-year-plan" className="text-small font-semibold">
           View my plan<span aria-hidden="true"> ›</span>
-        </a>
+        </Link>
       </div>
       <p className="mb-5 text-small text-ink-2">
         Counted from your start date, {formatDate(start, true)}.

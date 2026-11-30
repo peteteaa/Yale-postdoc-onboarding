@@ -18,8 +18,10 @@ import {
   idpFieldId,
 } from '#/data/idp'
 import { formatDate, parseDate, todayInNewHaven } from '#/lib/dates'
+import { idpQuestionAnchor, workbookHref } from '#/lib/anchors'
+import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 
 const CARD = 'rounded border border-card-line bg-paper p-4.5 shadow-card md:p-6'
 const TEXTAREA = `${INPUT} block min-h-21 resize-y`
@@ -127,7 +129,7 @@ export function IdpBuilder({
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-5">
-          <Card title="Your details">
+          <Card id="idp-details" title="Your details">
             <div className="grid gap-4.5 md:grid-cols-2">
               <TextInput
                 id="idp-postdoc"
@@ -155,6 +157,7 @@ export function IdpBuilder({
           </Card>
 
           <Card
+            id="idp-questions"
             title="Guidance for the Postdoc"
             description={IDP_INTRO.guidance}
           >
@@ -179,6 +182,7 @@ export function IdpBuilder({
           </Card>
 
           <Card
+            id="idp-alignment"
             title="Aligning Expectations with Your Mentor"
             description="If you did not get an opportunity to discuss the areas below in your first few weeks of your postdoc training, take the opportunity to do so now. If you have already discussed any/all of these areas, take a few minutes to revisit and make any changes as needed."
           >
@@ -214,6 +218,7 @@ export function IdpBuilder({
           </Card>
 
           <Card
+            id="idp-summary"
             title="Summary & Mutual Expectations"
             description={IDP_SUMMARY.intro}
           >
@@ -241,7 +246,7 @@ export function IdpBuilder({
             />
           </Card>
 
-          <Card title="Acknowledgement">
+          <Card id="idp-acknowledgement" title="Acknowledgement">
             <p className="mb-3 max-w-[70ch] text-pretty">
               {IDP_ACKNOWLEDGEMENT}
             </p>
@@ -258,17 +263,24 @@ export function IdpBuilder({
 }
 
 function Card({
+  id,
   title,
   description,
   children,
 }: {
+  /** The card's anchor, so other pages can link to it. */
+  id: string
   title: string
   description?: string
   children: ReactNode
 }) {
-  const headingId = `idp-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`
+  const headingId = `${id}-h`
   return (
-    <section aria-labelledby={headingId} className={CARD}>
+    <section
+      id={id}
+      aria-labelledby={headingId}
+      className={`scroll-mt-6 ${CARD}`}
+    >
       <h2 id={headingId} className={`text-h3 ${description ? 'mb-2' : 'mb-5'}`}>
         {title}
       </h2>
@@ -337,7 +349,7 @@ function QuestionField({
   const promptId = `${baseId}-prompt`
 
   return (
-    <li>
+    <li id={idpQuestionAnchor(question.n)} className="scroll-mt-6">
       <h3 className="mb-1 font-sans text-task-title font-semibold">
         {question.n}. {question.title}
       </h3>
@@ -347,7 +359,12 @@ function QuestionField({
       {question.from && (
         <p className="text-caption text-ink-2">
           Draws on workbook {question.from.length > 1 ? 'sections' : 'section'}{' '}
-          {question.from.join(' and ')}
+          {question.from.map((ref, i) => (
+            <Fragment key={ref}>
+              {i > 0 && ' and '}
+              <Link href={workbookHref(ref)}>{ref}</Link>
+            </Fragment>
+          ))}
         </p>
       )}
       <div className="mt-3 grid gap-4">

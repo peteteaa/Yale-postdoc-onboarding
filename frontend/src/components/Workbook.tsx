@@ -24,8 +24,10 @@ import {
   MAX_PICKS,
   MAX_TEXT_LENGTH,
   MODULES,
+  partRef,
   sectionPrompts,
 } from '#/data/workbook'
+import { workbookAnchor } from '#/lib/anchors'
 import type { FormEvent, ReactNode } from 'react'
 import { useCallback, useRef, useState } from 'react'
 
@@ -160,8 +162,9 @@ function SectionCard({
 
   return (
     <section
+      id={workbookAnchor(section.ref)}
       aria-labelledby={headingId}
-      className="rounded border border-card-line bg-paper p-4.5 shadow-card md:p-6"
+      className="scroll-mt-6 rounded border border-card-line bg-paper p-4.5 shadow-card md:p-6"
     >
       {section.when && (
         <p className="mb-2 text-label font-semibold tracking-label text-ink-2 uppercase">
@@ -169,6 +172,7 @@ function SectionCard({
         </p>
       )}
       <h3 id={headingId} className="mb-2 text-h3">
+        <SectionNumber number={section.ref} />
         {section.title}
       </h3>
       {section.description && (
@@ -186,10 +190,11 @@ function SectionCard({
       {section.parts?.map((part, index) => (
         <div
           key={part.ref}
+          id={anchorOf(partRef(section, part))}
           className={
             index > 0 || section.prompts || section.lists
-              ? 'mt-6 border-t border-card-line pt-5'
-              : ''
+              ? 'mt-6 scroll-mt-6 border-t border-card-line pt-5'
+              : 'scroll-mt-6'
           }
         >
           {part.when && (
@@ -198,6 +203,7 @@ function SectionCard({
             </p>
           )}
           <h4 className="mb-3 text-task-title font-bold text-balance">
+            {part.ref !== section.ref && <SectionNumber number={part.ref} />}
             {part.title}
           </h4>
           {part.description && (
@@ -873,4 +879,19 @@ function PickField({
       {prompt.source && <Source text={prompt.source} />}
     </fieldset>
   )
+}
+
+/** The anchor for a workbook number, or none. */
+function anchorOf(ref: string | undefined): string | undefined {
+  return ref && workbookAnchor(ref)
+}
+
+/**
+ * A section's number before its title, like "2.2 " in "2.2 Wellness
+ * Resources", so it matches links like "Workbook 2.2". Parts named rather
+ * than numbered ("Case Scenario 1") get none.
+ */
+function SectionNumber({ number }: { number: string }) {
+  if (!/^\d+(\.\d+)*$/.test(number)) return null
+  return <span className="tabular-nums">{number} </span>
 }

@@ -49,7 +49,7 @@ export const IDP_QUESTIONS: IdpQuestion[] = [
     title: 'Skills development',
     prompt:
       'Which skills do you need to acquire or strengthen to meet your postdoc goals?',
-    from: ['3.6', '3.6.1'],
+    from: ['3.5', '3.5.1'],
     mentorInput: true,
   },
   {

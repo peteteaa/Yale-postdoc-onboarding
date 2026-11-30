@@ -111,10 +111,13 @@ export type WorkbookAnswers = Record<string, SectionAnswers | undefined>
 export type WorkbookSection = {
   id: string
   /**
-   * Section number in the paper workbook, e.g. "1.1", so content can be traced
-   * back to its source.
+   * Section number, e.g. "1.1", shown before the title and used in links.
+   * Numbered in order on this site: the paper workbook skips some numbers
+   * (2.1 and 2.2 are the Checklist page, and there's no 3.4).
    */
   ref: string
+  /** The number in the paper workbook, when it differs, so content can be traced back to its source. */
+  paperRef?: string
   title: string
   /** The workbook's intro sentence for this part, if it has one. */
   description?: string
@@ -148,8 +151,10 @@ export type WorkbookSection = {
  * 1.3.1, or an unnumbered one like a case scenario.
  */
 export type WorkbookPart = {
-  /** Unique within its section. */
+  /** Unique within its section. A number like "1.3.1" is shown before the title. */
   ref: string
+  /** The number in the paper workbook, when it differs. */
+  paperRef?: string
   title: string
   description?: string
   /** When it differs from the section's. */
@@ -159,6 +164,33 @@ export type WorkbookPart = {
   prompts?: Prompt[]
   /** A paragraph after the prompts, e.g. a reminder. */
   note?: string
+}
+
+/**
+ * Where a part's anchor goes on the Workbook page, as a workbook number. None
+ * when it has its section's own number (3.2's table), since the section's
+ * anchor already points there.
+ */
+export function partRef(
+  section: WorkbookSection,
+  part: WorkbookPart,
+): string | undefined {
+  if (part.ref === section.ref) return undefined
+  return /^\d/.test(part.ref) ? part.ref : `${section.ref} ${part.ref}`
+}
+
+/** Every workbook number there's an anchor for, e.g. "2.2" and "3.5.1". */
+export function workbookRefs(): Set<string> {
+  return new Set(
+    MODULES.flatMap((module) =>
+      module.sections.flatMap((section) => [
+        section.ref,
+        ...(section.parts ?? []).flatMap(
+          (part) => partRef(section, part) ?? [],
+        ),
+      ]),
+    ),
+  )
 }
 
 /** A bulleted list to read, like tips or reflection questions, or links. */
@@ -245,7 +277,8 @@ const CAREER_STAGES = [
 ]
 
 // The workbook highlights in gray what's done after orientation: the "Add more
-// detail" prompts in 1.3, and all of 1.4.2, 2.3, 3.2, 3.3 and 3.7.
+// detail" prompts in 1.3, and all of 1.4.2, 2.3, 3.2, 3.3 and 3.7 (paper
+// numbers; 2.1, 3.2, 3.3 and 3.6 here).
 export const MODULES: WorkbookModule[] = [
   {
     id: 'reflection-role-alignment',
@@ -518,7 +551,8 @@ export const MODULES: WorkbookModule[] = [
     sections: [
       {
         id: 'boundaries-time',
-        ref: '2.3',
+        ref: '2.1',
+        paperRef: '2.3',
         title: 'Boundary Setting & Time Management',
         when: 'Within 4 weeks of orientation',
         prompts: [
@@ -565,7 +599,8 @@ export const MODULES: WorkbookModule[] = [
       },
       {
         id: 'wellness',
-        ref: '2.4',
+        ref: '2.2',
+        paperRef: '2.4',
         title: 'Wellness Resources',
         description:
           'Planning your first year in your role holistically to include your emotional and physical wellbeing as priorities is imperative.',
@@ -861,10 +896,11 @@ export const MODULES: WorkbookModule[] = [
           },
         ],
       },
-      // The workbook has no 3.4.
+      // The paper workbook has no 3.4, so this is 3.4 here and its 3.5 there.
       {
         id: 'crucial-conversations',
-        ref: '3.5',
+        ref: '3.4',
+        paperRef: '3.5',
         title: 'Having Crucial Conversations with Your Mentor',
         description:
           'Use the guidance below to practice approaching challenging but important conversations with your faculty mentor.',
@@ -930,7 +966,7 @@ export const MODULES: WorkbookModule[] = [
             ],
           },
           {
-            // In the workbook this comes after 3.6.1, but it builds on the
+            // In the workbook this comes after 3.6.1 (3.5.1 here), but it builds on the
             // guidance above.
             ref: 'Case Scenario 2',
             title:
@@ -957,7 +993,8 @@ export const MODULES: WorkbookModule[] = [
       },
       {
         id: 'skills-development',
-        ref: '3.6',
+        ref: '3.5',
+        paperRef: '3.6',
         title: 'Mentorship & Your Skills Development',
         // The workbook says "Circle the skills".
         description:
@@ -1017,7 +1054,8 @@ export const MODULES: WorkbookModule[] = [
         ],
         parts: [
           {
-            ref: '3.6.1',
+            ref: '3.5.1',
+            paperRef: '3.6.1',
             title:
               'Initial Actions and Resources for Your Skills Development Areas',
             // The workbook says "circle (or add your own)".
@@ -1137,7 +1175,8 @@ export const MODULES: WorkbookModule[] = [
       },
       {
         id: 'mentoring-team',
-        ref: '3.7',
+        ref: '3.6',
+        paperRef: '3.7',
         title: 'Developing Your Mentoring Team',
         description:
           'While your faculty mentor is your primary supervisor, a mentoring team can:',
@@ -1153,7 +1192,7 @@ export const MODULES: WorkbookModule[] = [
         ],
         parts: [
           {
-            ref: '3.7 Identifying Additional Mentors',
+            ref: '3.6 Identifying Additional Mentors',
             title: 'Identifying Additional Mentors',
             description:
               'Fill this in with ideas in the first few weeks and months of your postdoc role and continue building. Add notes and contacts for each.',
@@ -1193,7 +1232,7 @@ export const MODULES: WorkbookModule[] = [
             ],
           },
           {
-            ref: '3.7 Initiating & Sustaining',
+            ref: '3.6 Initiating & Sustaining',
             title: 'Initiating & Sustaining Mentoring Relationships',
             lists: [
               {
@@ -1414,7 +1453,8 @@ export const MODULES: WorkbookModule[] = [
               },
             ],
             // TODO(Nish): ask OPA what "3.4" means here. The workbook says
-            // "(sections 3.2 and 3.4)", and has no 3.4.
+            // "(sections 3.2 and 3.4)", and has no 3.4. (3.4 here is Crucial
+            // Conversations, which isn't what it means either.)
             note: 'Don’t forget to align expectations with your mentor (see Aligning Expectations with Your Mentor). You don’t have to address all areas in a single meeting or conversation, but be sure to take notes (Aligning Expectations with Your Mentor is a good place for this!).',
           },
           {

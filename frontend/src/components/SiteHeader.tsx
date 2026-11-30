@@ -8,14 +8,21 @@ import { useState } from 'react'
 
 type Tab = {
   label: string
-  to?: '/' | '/checklist' | '/workbook' | '/idp' | '/resources' | '/settings'
+  to?:
+    | '/'
+    | '/checklist'
+    | '/first-year-plan'
+    | '/workbook'
+    | '/idp'
+    | '/resources'
+    | '/settings'
 }
 
 // TODO: add `to` to each tab as its page gets built
 const TABS: Tab[] = [
   { label: 'Home', to: '/' },
   { label: 'Checklist', to: '/checklist' },
-  { label: 'My first-year plan' },
+  { label: 'My first-year plan', to: '/first-year-plan' },
   { label: 'Workbook', to: '/workbook' },
   { label: 'IDP builder', to: '/idp' },
   { label: 'Events & programs' },

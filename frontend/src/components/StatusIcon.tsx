@@ -4,9 +4,20 @@ export type Status = 'done' | 'in-progress' | 'not-started' | 'overdue'
  * Status glyph from the Figma "Status icon" component. It's decorative, so
  * always show the status as text next to it (WCAG 1.4.1).
  */
-export function StatusIcon({ status }: { status: Status }) {
+export function StatusIcon({
+  status,
+  className = 'size-5',
+}: {
+  status: Status
+  /** Size classes. 20px unless set. */
+  className?: string
+}) {
   return (
-    <svg viewBox="0 0 20 20" aria-hidden="true" className="size-5 shrink-0">
+    <svg
+      viewBox="0 0 20 20"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+    >
       {status === 'done' && (
         <>
           <circle cx="10" cy="10" r="9" className="fill-ok" />

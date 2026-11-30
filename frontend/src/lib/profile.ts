@@ -72,16 +72,16 @@ export function cleanProfileForm(input: unknown): ProfileForm {
 /** What's wrong with the form, by field. Empty when it can be saved. */
 export function validateProfile(form: ProfileForm): ProfileFormErrors {
   const errors: ProfileFormErrors = {}
-  if (!form.fullName.trim()) errors.fullName = 'Add your name.'
+  if (!form.fullName.trim()) errors.fullName = 'Add a name.'
   else if (form.fullName.trim().length > 200)
     errors.fullName = 'Use 200 characters or fewer.'
   if (!/^[a-z0-9]{0,20}$/i.test(form.netId.trim()))
     errors.netId = 'Use only letters and numbers, like abc123.'
-  if (!form.department.trim()) errors.department = 'Add your department.'
+  if (!form.department.trim()) errors.department = 'Add a department.'
   else if (form.department.trim().length > 200)
     errors.department = 'Use 200 characters or fewer.'
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.start))
-    errors.start = 'Choose your start date.'
+    errors.start = 'Choose a start date.'
   if (!isVisa(form.visa)) errors.visa = 'Choose one.'
   return errors
 }

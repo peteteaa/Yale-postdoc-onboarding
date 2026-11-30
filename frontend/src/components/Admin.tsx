@@ -60,7 +60,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <li key={option.href}>
               <Link
                 href={option.href}
-                aria-current={option.href === pathname ? 'page' : undefined}
+                aria-current={
+                  // Also on the pages under it, e.g. a postdoc's page.
+                  pathname === option.href ||
+                  pathname.startsWith(`${option.href}/`)
+                    ? 'page'
+                    : undefined
+                }
                 className="block border-b-3 border-transparent pt-3.5 pb-2.75 text-medium text-ink no-underline hover:border-line aria-[current=page]:border-yale-blue aria-[current=page]:font-semibold"
               >
                 {option.label}
@@ -296,7 +302,8 @@ export function OverviewView({
       <div className="max-w-180">
         <h1 className="mb-2.5 text-h1 text-yale-blue">Completion overview</h1>
         <p className="max-w-[65ch] text-lede text-ink-2">
-          Checklist and workbook status for each postdoc. Workbook answers and
+          Checklist and workbook status for each postdoc. Open someone to see
+          each task or change their appointment details. Workbook answers and
           IDPs are never shown here.
         </p>
       </div>
@@ -450,7 +457,12 @@ export function OverviewView({
                 row.kind === 'new-account' ? (
                   <tr key={row.account.userId} className={ROW}>
                     <th scope="row" className={CELL}>
-                      <span className="font-semibold">{nameOf(row)}</span>
+                      <Link
+                        href={`/admin/overview/${row.account.userId}`}
+                        className="font-semibold"
+                      >
+                        {nameOf(row)}
+                      </Link>
                       {row.account.fullName && (
                         <span className="block text-micro text-ink-2">
                           {row.account.email}
@@ -471,11 +483,13 @@ export function OverviewView({
                   </tr>
                 ) : (
                   <tr key={row.postdoc.userId} className={ROW}>
-                    {/* TODO: link to the postdoc detail page */}
                     <th scope="row" className={CELL}>
-                      <span className="font-semibold">
+                      <Link
+                        href={`/admin/overview/${row.postdoc.userId}`}
+                        className="font-semibold"
+                      >
                         {row.postdoc.fullName}
-                      </span>
+                      </Link>
                       {row.postdoc.netId && (
                         <span className="block text-micro text-ink-2">
                           {row.postdoc.netId}

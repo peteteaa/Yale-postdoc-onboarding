@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useState, useTransition, type FormEvent } from 'react'
 
 import { saveProfile } from '#/app/settings/profile-actions'
+import type { ProfileActionResult } from '#/app/settings/profile-actions'
 import { BUSY, Field, INPUT, PRIMARY_BUTTON } from '#/components/Form'
 import {
   VISA_OPTIONS,
@@ -13,13 +14,22 @@ import {
   type ProfileFormField,
 } from '#/lib/profile'
 
-/** Settings → Your appointment. */
+/**
+ * Settings → Your appointment, and the appointment details on a postdoc's
+ * page in the admin overview (`forStaff`, with `save` set to save theirs).
+ */
 export function ProfileForm({
   initial,
-  setup,
+  setup = false,
+  save = saveProfile,
+  forStaff = false,
 }: {
   initial: ProfileFormValues
-  setup: boolean
+  /** First-time setup: go to Home after saving. */
+  setup?: boolean
+  save?: (form: ProfileFormValues) => Promise<ProfileActionResult>
+  /** Talks about "their" details, not "your". */
+  forStaff?: boolean
 }) {
   const router = useRouter()
   const [form, setForm] = useState(initial)
@@ -50,7 +60,7 @@ export function ProfileForm({
     setMessage(null)
     if (showErrors(validateProfile(form))) return
     startSaving(async () => {
-      const result = await saveProfile(form)
+      const result = await save(form)
       if (!result.ok) {
         if (result.errors) showErrors(result.errors)
         setMessage(result.message ?? null)
@@ -89,7 +99,11 @@ export function ProfileForm({
       <Field
         {...field('netId')}
         label="NetID"
-        hint="Leave this blank if you don’t have one yet."
+        hint={
+          forStaff
+            ? 'Leave this blank if they don’t have one yet.'
+            : 'Leave this blank if you don’t have one yet.'
+        }
       >
         {(props) => (
           <input
@@ -123,7 +137,7 @@ export function ProfileForm({
       <Field
         {...field('start')}
         label="Start date"
-        hint="Your appointment start date. Checklist due dates count from it."
+        hint={`${forStaff ? 'Their' : 'Your'} appointment start date. Checklist due dates count from it.`}
       >
         {(props) => (
           <input
@@ -169,7 +183,9 @@ export function ProfileForm({
       </fieldset>
       {saved && (
         <p role="status" className="mb-4.5 rounded bg-tint px-3.5 py-3">
-          Saved.
+          {forStaff
+            ? 'Saved. They’ll see the change in Settings, and their due dates use it.'
+            : 'Saved.'}
         </p>
       )}
       <button

@@ -1,8 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { redirect } from 'next/navigation'
+import { cache } from 'react'
 
 import type { Visa } from '#/data/checklist'
-import type { CompletionOverview, Profile } from '#/data/postdocs'
+import type {
+  CompletionOverview,
+  PostdocDetail,
+  Profile,
+} from '#/data/postdocs'
 import type { SectionStatus, WorkbookStatus } from '#/data/workbook'
 import { isAdmin } from '#/lib/auth'
 import { dateInNewHaven } from '#/lib/dates'
@@ -219,6 +224,65 @@ export async function loadCompletionOverview(): Promise<CompletionOverview | nul
         }))
   return { postdocs, newAccounts }
 }
+
+/**
+ * One person's page in the admin overview: their appointment details,
+ * checked-off tasks and workbook status. 'not-found' if the overview wouldn't
+ * list them (no such account, a guest, or they never signed in). null if it
+ * couldn't be loaded.
+ *
+ * Cached for the request, so the page title and the page share one load.
+ */
+export const loadPostdocDetail = cache(async function loadPostdocDetail(
+  userId: string,
+): Promise<PostdocDetail | 'not-found' | null> {
+  const supabase = await createClient()
+  const [profile, accounts, progress] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select(COLUMNS)
+      .eq('user_id', userId)
+      .maybeSingle<ProfileRow>(),
+    supabase.rpc('list_accounts'),
+    supabase
+      .from('workbook_progress')
+      .select('user_id, section_id, status')
+      .eq('user_id', userId)
+      .overrideTypes<WorkbookProgressRow[], { merge: false }>(),
+  ])
+  if (profile.error) {
+    console.error('Couldn’t load the postdoc:', profile.error.message)
+    return null
+  }
+  if (accounts.error) {
+    console.error('Couldn’t load accounts:', accounts.error.message)
+  }
+  if (progress.error) {
+    console.error('Couldn’t load workbook progress:', progress.error.message)
+  }
+
+  const account = accounts.error
+    ? undefined
+    : (accounts.data as AccountRow[]).find((row) => row.user_id === userId)
+  if (!profile.data && !account) return accounts.error ? null : 'not-found'
+
+  const lastActive = profile.data
+    ? profile.data.last_active_at
+    : account?.last_sign_in_at
+  return {
+    userId,
+    email: account?.email ?? '',
+    accountName: account?.full_name ?? '',
+    profile: profile.data ? profileFromRow(profile.data) : null,
+    done: profile.data?.checklist_progress.map((task) => task.task_id) ?? [],
+    workbook: progress.error
+      ? null
+      : Object.fromEntries(
+          progress.data.map((row) => [row.section_id, row.status]),
+        ),
+    lastActive: lastActive ? dateInNewHaven(new Date(lastActive)) : '',
+  }
+})
 
 /** The signed-in person's own profile, for Settings. */
 export type OwnProfile =

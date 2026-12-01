@@ -1,6 +1,8 @@
 'use client'
 
+import type { DeleteActionResult } from '#/app/admin/overview/actions'
 import type { ProfileActionResult } from '#/app/settings/profile-actions'
+import { BUSY } from '#/components/Form'
 import { DueInfo } from '#/components/Checklist'
 import { Pill } from '#/components/Pill'
 import { ProfileForm } from '#/components/ProfileForm'
@@ -11,11 +13,14 @@ import { PHASES, TASKS } from '#/data/checklist'
 import type { PostdocDetail } from '#/data/postdocs'
 import type { SectionStatus, WorkbookStatus } from '#/data/workbook'
 import { MODULES, SECTIONS_WITH_QUESTIONS } from '#/data/workbook'
+import { inactiveSince } from '#/lib/activity'
 import { appliesTo, taskStatus } from '#/lib/checklist'
 import { daysBetween, formatDate, parseDate } from '#/lib/dates'
 import type { ProfileForm as ProfileFormValues } from '#/lib/profile'
 import { BLANK_PROFILE_FORM } from '#/lib/profile'
 import Link from 'next/link'
+import { useEffect, useRef, useState, useTransition } from 'react'
+import { flushSync } from 'react-dom'
 
 const SECTION_STATUS: Record<SectionStatus, string> = {
   done: 'Done',
@@ -32,23 +37,80 @@ export function AdminPostdoc({
   detail,
   today: todayIso,
   save,
+  remove,
 }: {
   detail: PostdocDetail
   /** 'YYYY-MM-DD' in New Haven. */
   today: string
   /** Saves this postdoc's appointment details. */
   save: (form: ProfileFormValues) => Promise<ProfileActionResult>
+  /** Deletes this postdoc's account. */
+  remove: () => Promise<DeleteActionResult>
 }) {
+  const [confirming, setConfirming] = useState(false)
+  const [deleted, setDeleted] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // The delete is on its way to Supabase.
+  const [deleting, startDeleting] = useTransition()
+  const deletedRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (deleted) deletedRef.current?.focus()
+  }, [deleted])
+
   const { profile } = detail
   const today = parseDate(todayIso)
   const name =
     profile?.fullName || detail.accountName || detail.email || 'Postdoc'
+  // The same rule as the overview: a year after their start date, or after
+  // their last sign-in if they have no appointment details.
+  const since = profile?.start || detail.lastActive
+  const inactive = since ? inactiveSince(since, today) : null
   const facts = [
     detail.email,
     profile?.netId && `NetID ${profile.netId}`,
     profile?.department,
     detail.lastActive && `Last active ${lastActive(detail.lastActive, today)}`,
   ].filter(Boolean)
+
+  /** Closes the confirmation and puts focus back on the delete button. */
+  const cancelDelete = () => {
+    flushSync(() => setConfirming(false))
+    document.getElementById('delete-postdoc')?.focus()
+  }
+
+  const confirmDelete = () => {
+    setError(null)
+    startDeleting(async () => {
+      const result = await remove()
+      if (result.ok) {
+        setDeleted(true)
+      } else {
+        // The confirmation goes away, so put focus back on the button.
+        flushSync(() => {
+          setConfirming(false)
+          setError(result.message)
+        })
+        document.getElementById('delete-postdoc')?.focus()
+      }
+    })
+  }
+
+  if (deleted) {
+    return (
+      <div ref={deletedRef} tabIndex={-1} className="outline-offset-4">
+        <h1 className="mb-2.5 text-h1 text-yale-blue">Account deleted</h1>
+        <p className="mb-4 text-lede text-ink-2">
+          {name}’s account was deleted.
+        </p>
+        <p>
+          <Link href="/admin/overview" className="font-semibold">
+            <span aria-hidden="true">‹ </span>Completion overview
+          </Link>
+        </p>
+      </div>
+    )
+  }
 
   return (
     <>
@@ -60,6 +122,11 @@ export function AdminPostdoc({
       <div className="mb-8 max-w-195">
         <h1 className="mb-2.5 text-h1 text-yale-blue">{name}</h1>
         <p className="text-lede text-ink-2">{facts.join(' · ')}</p>
+        {inactive && (
+          <p className="mt-3">
+            <Pill>Inactive since {formatDate(inactive, true)}</Pill>
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
@@ -86,27 +153,82 @@ export function AdminPostdoc({
           <WorkbookProgress workbook={detail.workbook} />
         </div>
 
-        <section
-          id="appointment"
-          aria-labelledby="appointment-h"
-          className="self-start rounded border border-card-line bg-paper p-4.5 md:p-6"
-        >
-          <h2 id="appointment-h" className="mb-1.5 text-h3">
-            Appointment details
-          </h2>
-          <p className="mb-5 text-small text-ink-2">
-            {profile
-              ? 'What they entered in Settings. Changes show up for them right away.'
-              : 'They haven’t added these yet. Anything you add shows up for them in Settings, and they won’t be asked for it again.'}
-          </p>
-          <ProfileForm
-            initial={
-              profile ?? { ...BLANK_PROFILE_FORM, fullName: detail.accountName }
-            }
-            save={save}
-            forStaff
-          />
-        </section>
+        <div className="self-start">
+          <section
+            id="appointment"
+            aria-labelledby="appointment-h"
+            className="self-start rounded border border-card-line bg-paper p-4.5 md:p-6"
+          >
+            <h2 id="appointment-h" className="mb-1.5 text-h3">
+              Appointment details
+            </h2>
+            <p className="mb-5 text-small text-ink-2">
+              {profile
+                ? 'What they entered in Settings. Changes show up for them right away.'
+                : 'They haven’t added these yet. Anything you add shows up for them in Settings, and they won’t be asked for it again.'}
+            </p>
+            <ProfileForm
+              initial={
+                profile ?? {
+                  ...BLANK_PROFILE_FORM,
+                  fullName: detail.accountName,
+                }
+              }
+              save={save}
+              forStaff
+            />
+          </section>
+
+          <section aria-labelledby="delete-h" className="mt-10">
+            <h2 id="delete-h" className="mb-1.5 text-h3">
+              Delete this postdoc
+            </h2>
+            <p className="mb-4 text-small text-ink-2">
+              Deletes their account, appointment details, checklist progress,
+              workbook answers and IDP. This can’t be undone. If they sign up
+              again with the same email, they start over.
+            </p>
+            {error && (
+              <p role="alert" className="mb-3 font-semibold text-late">
+                {error}
+              </p>
+            )}
+            {confirming ? (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded bg-wash px-4 py-3"
+              >
+                <span>Delete {name}’s account for good?</span>
+                <button
+                  type="button"
+                  onClick={confirmDelete}
+                  disabled={deleting}
+                  className={`inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] border-late bg-late px-3 py-1.5 text-small font-semibold text-paper ${BUSY}`}
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={cancelDelete}
+                  disabled={deleting}
+                  className={`inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] border-yale-blue bg-paper px-3 py-1.5 text-small font-semibold text-yale-blue hover:bg-tint ${BUSY}`}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                id="delete-postdoc"
+                type="button"
+                onClick={() => setConfirming(true)}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded border-[1.5px] border-late bg-paper px-3 py-1.5 text-small font-semibold text-late hover:bg-wash"
+              >
+                Delete postdoc
+              </button>
+            )}
+          </section>
+        </div>
       </div>
     </>
   )

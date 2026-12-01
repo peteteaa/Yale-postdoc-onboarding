@@ -61,3 +61,44 @@ export async function saveProfileFor(
   revalidatePath('/admin', 'layout')
   return { ok: true }
 }
+
+export type DeleteActionResult = { ok: true } | { ok: false; message: string }
+
+// The error codes public.delete_account() raises (supabase/migrations).
+const DELETE_MESSAGES: Record<string, string> = {
+  YA001: 'Only OPA staff can delete accounts.',
+  YA003: GONE,
+  YA005: 'You can’t delete your own account.',
+  YA006: 'They’re an admin. Remove their admin access first.',
+}
+
+/**
+ * Deletes a postdoc's account and everything the app keeps about them.
+ *
+ * Whether it's allowed is decided again by public.delete_account() in the
+ * database, which is the check that counts: Server Actions can be called
+ * directly, with any arguments.
+ */
+export async function deletePostdoc(
+  userId: unknown,
+): Promise<DeleteActionResult> {
+  if (!(await isAdmin())) return { ok: false, message: DELETE_MESSAGES.YA001 }
+  if (!isUuid(userId)) return { ok: false, message: GONE }
+
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('delete_account', { target: userId })
+  if (error) {
+    const message = DELETE_MESSAGES[error.code]
+    if (!message) console.error('Couldn’t delete the account:', error.message)
+    return {
+      ok: false,
+      message: message ?? 'Couldn’t delete this account. Try again.',
+    }
+  }
+
+  // Only the overview: revalidating the page this is called from re-renders
+  // it straight away, and with the account gone that would replace the
+  // "Account deleted" message with a 404.
+  revalidatePath('/admin/overview')
+  return { ok: true }
+}

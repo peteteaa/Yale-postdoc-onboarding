@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 
-import { saveProfileFor } from '#/app/admin/overview/actions'
+import { deletePostdoc, saveProfileFor } from '#/app/admin/overview/actions'
 import { AdminPostdoc } from '#/components/AdminPostdoc'
 import { todayInNewHaven } from '#/lib/dates'
 import { isUuid } from '#/lib/ids'
@@ -44,6 +44,7 @@ export default async function PostdocPage({ params }: Props) {
       detail={detail}
       today={todayInNewHaven()}
       save={saveProfileFor.bind(null, userId)}
+      remove={deletePostdoc.bind(null, userId)}
     />
   )
 }

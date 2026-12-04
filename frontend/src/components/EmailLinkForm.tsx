@@ -2,11 +2,13 @@
 
 import Link from 'next/link'
 import { useActionState, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { sendSignInLink } from '#/app/login/actions'
 import type { LoginState } from '#/app/login/actions'
 import { CheckEmail } from '#/components/CheckEmail'
 import { BUSY, Field, INPUT, PRIMARY_BUTTON } from '#/components/Form'
+import { useFocusOnError } from '#/components/useFocusOnError'
 import { withNext } from '#/lib/paths'
 
 /** /login/email-link: get an emailed link that signs you in, no password. */
@@ -25,12 +27,18 @@ export function EmailLinkForm({
   // "Use a different email" hides the sent message for that one result.
   const [dismissed, setDismissed] = useState<LoginState | null>(null)
 
+  useFocusOnError(state, state.error, 'email-link-error')
+
   if (state.sent && dismissed !== state) {
     return (
       <CheckEmail
         email={state.email}
         kind={state.sent}
-        onDifferentEmail={() => setDismissed(state)}
+        onDifferentEmail={() => {
+          // The button is about to go away: put focus on the email field
+          flushSync(() => setDismissed(state))
+          document.getElementById('email')?.focus()
+        }}
       />
     )
   }
@@ -45,7 +53,12 @@ export function EmailLinkForm({
       </p>
 
       {state.error && !state.error.field ? (
-        <p role="alert" className="mb-4.5 font-semibold text-late">
+        <p
+          id="email-link-error"
+          role="alert"
+          tabIndex={-1}
+          className="mb-4.5 font-semibold text-late"
+        >
           {state.error.message}
         </p>
       ) : (

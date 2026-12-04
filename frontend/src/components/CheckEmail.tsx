@@ -1,3 +1,7 @@
+'use client'
+
+import { useEffect, useRef } from 'react'
+
 import { LINK_BUTTON } from '#/components/Form'
 
 /** What we emailed them, for each kind of link. */
@@ -19,9 +23,19 @@ export function CheckEmail({
   kind: CheckEmailKind
   onDifferentEmail: () => void
 }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  // This replaces the form, so move focus here to announce the change
+  useEffect(() => {
+    heading.current?.focus()
+  }, [])
+
   return (
     <>
-      <h1 className="mb-2.5 text-signin-title text-yale-blue">
+      <h1
+        ref={heading}
+        tabIndex={-1}
+        className="mb-2.5 text-signin-title text-yale-blue"
+      >
         Check your email
       </h1>
       {kind === 'set-password' && (

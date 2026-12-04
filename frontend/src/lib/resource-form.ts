@@ -36,14 +36,15 @@ export function cleanResource(input: ResourceInput): ResourceInput {
 /** Errors for a cleaned-up input, by field. Empty when it can be saved. */
 export function validateResource(input: ResourceInput): ResourceErrors {
   const errors: ResourceErrors = {}
-  if (!isResourceTopic(input.topic))
-    errors.topic = 'Choose a topic so postdocs can find it.'
+  // Add errors in the order the fields appear on the form: focus goes to the first
   if (!input.name) errors.name = 'Add a name.'
   else if (input.name.length > 200)
     errors.name = 'Keep the name under 200 characters.'
   if (!/^https?:\/\/\S+\.\S+/.test(input.url))
-    errors.url = 'Use a full link that starts with https://'
+    errors.url = 'Use a full link that starts with http:// or https://'
   else if (input.url.length > 2000) errors.url = 'That link is too long.'
+  if (!isResourceTopic(input.topic))
+    errors.topic = 'Choose a topic so postdocs can find it.'
   if (input.host.length > 200) errors.host = 'Keep this under 200 characters.'
   if (input.description.length > 1000)
     errors.description = 'Keep the description under 1,000 characters.'

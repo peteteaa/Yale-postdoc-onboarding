@@ -1,5 +1,5 @@
 // Feature flags OPA staff can switch on /admin/features. Stored in the
-// feature_flags table (supabase/migrations/20261207000000_feature_flags.sql).
+// feature_flags table (supabase/migrations/20261207120000_feature_flags.sql).
 
 export type FeatureFlagId = 'idp_six_month' | 'idp_annual'
 

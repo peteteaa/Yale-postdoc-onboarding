@@ -36,7 +36,7 @@ export async function saveEvent(
     return { ok: false, message: 'Choose Publish or Save as draft.' }
   }
   const form = cleanEventForm(input)
-  const errors = validateEvent(form)
+  const errors = validateEvent(form, status)
   if (Object.keys(errors).length > 0) return { ok: false, errors }
 
   const supabase = await createClient()

@@ -9,10 +9,14 @@ export function parseDate(iso: string): Date {
   return new Date(Date.UTC(year, month - 1, day))
 }
 
-const NEW_HAVEN_DAY = new Intl.DateTimeFormat('en-US', {
+const NEW_HAVEN = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  // Midnight is 00, not 24.
+  hourCycle: 'h23',
   timeZone: 'America/New_York',
 })
 
@@ -26,9 +30,17 @@ export function todayInNewHaven(): string {
 
 /** The date in New Haven at that moment, as 'YYYY-MM-DD'. */
 export function dateInNewHaven(moment: Date): string {
-  const parts = NEW_HAVEN_DAY.formatToParts(moment)
+  return dateTimeInNewHaven(moment).slice(0, 10)
+}
+
+/**
+ * The date and time in New Haven at that moment, as 'YYYY-MM-DD HH:MM'
+ * (24-hour), so later moments sort after earlier ones.
+ */
+export function dateTimeInNewHaven(moment: Date): string {
+  const parts = NEW_HAVEN.formatToParts(moment)
   const part = (type: string) => parts.find((p) => p.type === type)!.value
-  return `${part('year')}-${part('month')}-${part('day')}`
+  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`
 }
 
 export function addDays(date: Date, days: number): Date {

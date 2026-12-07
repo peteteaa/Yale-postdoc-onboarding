@@ -1019,7 +1019,7 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
     const submitter = (e.nativeEvent as SubmitEvent).submitter
     const status: EventStatus =
       submitter?.dataset.status === 'draft' ? 'draft' : 'published'
-    if (showErrors(validateEvent(form))) return
+    if (showErrors(validateEvent(form, status))) return
     const title = form.title.trim()
     startSaving(async () => {
       const result = await saveEvent(editingId, form, status)
@@ -1050,7 +1050,8 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
           <h1 className="mb-2.5 text-h1 text-yale-blue">Events</h1>
           <p className="max-w-[65ch] text-lede text-ink-2">
             Published events show up right away on the postdoc Events &amp;
-            programs page. Drafts stay here until you publish them.
+            programs page, and are deleted automatically once they’re over.
+            Drafts stay here until you publish or delete them.
           </p>
         </div>
         <button

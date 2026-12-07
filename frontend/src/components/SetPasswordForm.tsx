@@ -3,6 +3,7 @@
 import { useActionState } from 'react'
 
 import { setPassword } from '#/app/settings/actions'
+import { useFocusOnError } from '#/components/useFocusOnError'
 import { BUSY, Field, INPUT, PRIMARY_BUTTON } from '#/components/Form'
 
 /** Settings → Password. */
@@ -10,6 +11,8 @@ export function SetPasswordForm({ email }: { email: string }) {
   const [state, action, saving] = useActionState(setPassword, {})
   const fieldError = (field: 'password' | 'confirm') =>
     state.error?.field === field ? state.error.message : undefined
+
+  useFocusOnError(state, state.error, 'set-password-error')
 
   return (
     <form action={action} noValidate>
@@ -28,7 +31,12 @@ export function SetPasswordForm({ email }: { email: string }) {
         </p>
       )}
       {state.error && !state.error.field && (
-        <p role="alert" className="mb-4.5 font-semibold text-late">
+        <p
+          id="set-password-error"
+          role="alert"
+          tabIndex={-1}
+          className="mb-4.5 font-semibold text-late"
+        >
           {state.error.message}
         </p>
       )}

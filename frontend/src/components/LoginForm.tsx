@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useActionState, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { continueAsGuest, signIn } from '#/app/login/actions'
 import type { LoginState } from '#/app/login/actions'
@@ -13,6 +14,7 @@ import {
   INPUT,
   PRIMARY_BUTTON,
 } from '#/components/Form'
+import { useFocusOnError } from '#/components/useFocusOnError'
 import { withNext } from '#/lib/paths'
 
 /**
@@ -38,12 +40,19 @@ export function LoginForm({
   const fieldError = (field: 'email' | 'password') =>
     state.error?.field === field ? state.error.message : undefined
 
+  useFocusOnError(state, state.error, 'signin-error')
+  useFocusOnError(guest, guest.error, 'guest-error')
+
   if (state.sent && dismissed !== state) {
     return (
       <CheckEmail
         email={state.email}
         kind={state.sent}
-        onDifferentEmail={() => setDismissed(state)}
+        onDifferentEmail={() => {
+          // The button is about to go away: put focus on the email field
+          flushSync(() => setDismissed(state))
+          document.getElementById('email')?.focus()
+        }}
       />
     )
   }
@@ -56,7 +65,12 @@ export function LoginForm({
       </p>
 
       {state.error && !state.error.field && (
-        <p role="alert" className="mb-4.5 font-semibold text-late">
+        <p
+          id="signin-error"
+          role="alert"
+          tabIndex={-1}
+          className="mb-4.5 font-semibold text-late"
+        >
           {state.error.message}
         </p>
       )}
@@ -124,7 +138,12 @@ export function LoginForm({
           into one after you sign out.
         </p>
         {guest.error && (
-          <p role="alert" className="mb-2.5 text-small font-semibold text-late">
+          <p
+            id="guest-error"
+            role="alert"
+            tabIndex={-1}
+            className="mb-2.5 text-small font-semibold text-late"
+          >
             {guest.error}
           </p>
         )}

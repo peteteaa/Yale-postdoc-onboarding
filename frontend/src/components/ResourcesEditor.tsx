@@ -70,13 +70,19 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
   const remove = (resource: Resource) =>
     startRemoving(async () => {
       const result = await deleteResource(resource.id)
-      setConfirmingId(null)
-      if (!result.ok) {
-        setNotice(result.message)
-        return
-      }
-      if (editingId === resource.id) startForm(BLANK_RESOURCE, null)
-      setNotice(`Removed “${resource.name}.” Postdocs no longer see it.`)
+      // The confirmation (and the focused button in it) goes away, so focus the
+      // message about what happened once it's on the page
+      flushSync(() => {
+        setConfirmingId(null)
+        setNotice(
+          result.ok
+            ? `Removed “${resource.name}.” Postdocs no longer see it.`
+            : result.message,
+        )
+      })
+      if (result.ok && editingId === resource.id)
+        startForm(BLANK_RESOURCE, null)
+      document.getElementById('resource-notice')?.focus()
     })
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -95,6 +101,8 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
       if (!result.ok) {
         setErrors(result.errors ?? {})
         setFormMessage(result.message ?? '')
+        const first = Object.keys(result.errors ?? {})[0]
+        if (first) document.getElementById(`resource-${first}`)?.focus()
         return
       }
       setNotice(
@@ -135,7 +143,11 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
 
       <div role="status">
         {notice && (
-          <p className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink">
+          <p
+            id="resource-notice"
+            tabIndex={-1}
+            className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink"
+          >
             {notice}
           </p>
         )}

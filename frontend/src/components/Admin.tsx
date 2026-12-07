@@ -804,10 +804,20 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
   const remove = (event: PostdocEvent) => {
     startSaving(async () => {
       const result = await deleteEvent(event.id)
-      setConfirmingId(null)
-      if (!result.ok) return failed(result)
-      if (editingId === event.id) startForm(BLANK_EVENT_FORM, null)
-      setNotice({ kind: 'done', text: `Deleted “${event.title}.”` })
+      // The confirmation (and the focused button in it) goes away, so focus the
+      // message about what happened once it's on the page
+      flushSync(() => {
+        setConfirmingId(null)
+        if (!result.ok) {
+          setNotice(
+            result.message ? { kind: 'failed', text: result.message } : null,
+          )
+          return
+        }
+        setNotice({ kind: 'done', text: `Deleted “${event.title}.”` })
+      })
+      if (result.ok && editingId === event.id) startForm(BLANK_EVENT_FORM, null)
+      document.getElementById('event-notice')?.focus()
     })
   }
 
@@ -861,14 +871,22 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
 
       <div role="status">
         {notice?.kind === 'done' && (
-          <p className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink">
+          <p
+            id="event-notice"
+            tabIndex={-1}
+            className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink"
+          >
             {notice.text}
           </p>
         )}
       </div>
       <div role="alert">
         {notice?.kind === 'failed' && (
-          <p className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late">
+          <p
+            id="event-notice"
+            tabIndex={-1}
+            className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late"
+          >
             {notice.text}
           </p>
         )}
@@ -1181,19 +1199,24 @@ export function StaffView({
   const change = (account: StaffAccount, makeAdmin: boolean) => {
     startSaving(async () => {
       const result = await setAdmin(account.userId, makeAdmin)
-      setConfirming(null)
-      if (!result.ok) {
-        setNotice({ kind: 'failed', text: result.message })
-        return
-      }
-      const name = accountName(account)
-      setNotice({
-        kind: 'done',
-        text: makeAdmin
-          ? `${name} is now an admin.`
-          : `${name} is no longer an admin.`,
+      // The confirmation (and the focused button in it) goes away, so focus the
+      // message about what happened once it's on the page
+      flushSync(() => {
+        setConfirming(null)
+        if (!result.ok) {
+          setNotice({ kind: 'failed', text: result.message })
+          return
+        }
+        const name = accountName(account)
+        setNotice({
+          kind: 'done',
+          text: makeAdmin
+            ? `${name} is now an admin.`
+            : `${name} is no longer an admin.`,
+        })
+        if (makeAdmin) setSearch('')
       })
-      if (makeAdmin) setSearch('')
+      document.getElementById('staff-notice')?.focus()
     })
   }
 
@@ -1291,14 +1314,22 @@ export function StaffView({
 
       <div role="status">
         {notice?.kind === 'done' && (
-          <p className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink">
+          <p
+            id="staff-notice"
+            tabIndex={-1}
+            className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink"
+          >
             {notice.text}
           </p>
         )}
       </div>
       <div role="alert">
         {notice?.kind === 'failed' && (
-          <p className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late">
+          <p
+            id="staff-notice"
+            tabIndex={-1}
+            className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late"
+          >
             {notice.text}
           </p>
         )}

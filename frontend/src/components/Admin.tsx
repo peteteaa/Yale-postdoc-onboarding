@@ -29,6 +29,7 @@ import type {
 } from '#/data/postdocs'
 import type { WorkbookStatus } from '#/data/workbook'
 import { workbookProgress } from '#/data/workbook'
+import { inactiveSince } from '#/lib/activity'
 import { appliesTo, taskStatus } from '#/lib/checklist'
 import {
   daysBetween,
@@ -42,7 +43,7 @@ import { BLANK_EVENT_FORM, validateEvent } from '#/lib/events'
 import type { StaffAccount } from '#/lib/supabase/staff'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -121,6 +122,8 @@ type PostdocRow = {
   columns: (ColumnProgress | null)[]
   overdue: boolean
   workbook: WorkbookCount
+  /** The day they became inactive, or null if they're active. */
+  inactiveSince: Date | null
 }
 
 /** Signed up but hasn't added their appointment details yet. */
@@ -128,10 +131,15 @@ type NewAccountRow = {
   kind: 'new-account'
   account: NewAccount
   workbook: WorkbookCount
+  /** The day they became inactive, or null if they're active. */
+  inactiveSince: Date | null
 }
 
 const countWorkbook = (status: WorkbookStatus | null): WorkbookCount =>
   status && workbookProgress(status)
+
+/** "1 postdoc", "2 postdocs". */
+const postdocCount = (n: number) => `${n} ${n === 1 ? 'postdoc' : 'postdocs'}`
 
 const notStarted = (workbook: WorkbookCount) => workbook?.started === 0
 
@@ -142,6 +150,26 @@ const nameOf = (row: Row) =>
   row.kind === 'postdoc'
     ? row.postdoc.fullName
     : row.account.fullName || row.account.email
+
+type SortOrder = 'start-newest' | 'start-oldest' | 'name'
+
+/**
+ * Orders rows for the table and the CSV. Start dates are 'YYYY-MM-DD', so they
+ * compare as strings. People without a start date (new accounts) go last in
+ * both date orders, and ties fall back to name, so the order never jumps.
+ */
+function compareRows(order: SortOrder) {
+  return (a: Row, b: Row): number => {
+    const byName = nameOf(a).localeCompare(nameOf(b))
+    if (order === 'name') return byName
+    const startA = a.kind === 'postdoc' ? a.postdoc.start : ''
+    const startB = b.kind === 'postdoc' ? b.postdoc.start : ''
+    if (startA === startB) return byName
+    if (!startA) return 1
+    if (!startB) return -1
+    return (order === 'start-newest' ? -1 : 1) * startA.localeCompare(startB)
+  }
+}
 
 function rowFor(postdoc: PostdocProgress, today: Date): PostdocRow {
   const start = parseDate(postdoc.start)
@@ -168,6 +196,7 @@ function rowFor(postdoc: PostdocProgress, today: Date): PostdocRow {
     columns,
     overdue: columns.some((column) => column?.overdue),
     workbook: countWorkbook(postdoc.workbook),
+    inactiveSince: inactiveSince(postdoc.lastActive, today),
   }
 }
 
@@ -175,8 +204,9 @@ const isComplete = (column: ColumnProgress | null) =>
   column === null || column.done === column.total
 
 /**
- * Totals over every postdoc with appointment details, so filtering the table
- * doesn't change them.
+ * Totals over everyone with appointment details, so filtering the table
+ * doesn't change them. Inactive people count too: they're often the ones
+ * with overdue tasks.
  */
 function cohortTotals(rows: PostdocRow[]): CohortTotal[] {
   const count = rows.length
@@ -186,7 +216,7 @@ function cohortTotals(rows: PostdocRow[]): CohortTotal[] {
       : {
           label,
           value: `${Math.round((n / count) * 100)}%`,
-          detail: `${n} of ${count} postdocs`,
+          detail: `${n} of ${postdocCount(count)}`,
           percent: Math.round((n / count) * 100),
         }
   const overdue = rows.filter((row) => row.overdue)
@@ -202,7 +232,7 @@ function cohortTotals(rows: PostdocRow[]): CohortTotal[] {
     {
       label: 'Have an overdue required task',
       value: String(overdue.length),
-      detail: `postdocs, ${overdue.filter((row) => row.postdoc.visa !== 'domestic').length} of them international`,
+      detail: `${overdue.length === 1 ? 'postdoc' : 'postdocs'}, ${overdue.filter((row) => row.postdoc.visa !== 'domestic').length} of them international`,
       warn: true,
     },
     rows.some((row) => row.workbook === null)
@@ -220,6 +250,7 @@ type Filters = {
   startMonth: string
   group: 'all' | 'international' | 'domestic'
   status: 'all' | 'overdue' | 'no-details' | 'workbook-not-started'
+  activity: 'active' | 'inactive' | 'everyone'
 }
 
 const NO_FILTERS: Filters = {
@@ -228,12 +259,21 @@ const NO_FILTERS: Filters = {
   startMonth: 'all',
   group: 'all',
   status: 'all',
+  activity: 'everyone',
 }
 
 function matches(row: Row, filters: Filters): boolean {
   const search = filters.search.trim().toLowerCase()
   const found = (...values: string[]) =>
     !search || values.some((value) => value.toLowerCase().includes(search))
+
+  // Everyone shows by default: inactive people are often the ones falling
+  // behind, so OPA needs to see them.
+  if (
+    filters.activity !== 'everyone' &&
+    (filters.activity === 'active') !== (row.inactiveSince === null)
+  )
+    return false
 
   if (row.kind === 'new-account') {
     // They have no department, start date, visa or checklist yet, so only a
@@ -264,6 +304,21 @@ function matches(row: Row, filters: Filters): boolean {
   )
 }
 
+/** People per page in the completion table. */
+const PAGE_SIZE = 20
+
+/**
+ * Which slice of `total` rows to show. A page past the end (the list got
+ * shorter) is pulled back to the last page, so it's never empty while rows
+ * exist. `start` and `end` are 0-based slice bounds.
+ */
+function pageWindow(total: number, requestedPage: number) {
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const page = Math.min(Math.max(1, requestedPage), pageCount)
+  const start = (page - 1) * PAGE_SIZE
+  return { page, pageCount, start, end: Math.min(start + PAGE_SIZE, total) }
+}
+
 /**
  * /admin/overview. `overview` comes from Supabase (null if it couldn’t be
  * loaded); `today` is 'YYYY-MM-DD' in New Haven.
@@ -271,15 +326,68 @@ function matches(row: Row, filters: Filters): boolean {
 export function OverviewView({
   overview,
   today,
+  deleted = null,
 }: {
   overview: CompletionOverview | null
   today: string
+  /** The name of someone just deleted from their page, to confirm it. */
+  deleted?: string | null
 }) {
+  // Focused on arrival, so keyboard and screen-reader users hear it and
+  // start from the top of the page they were sent to.
+  const deletedRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (deleted) deletedRef.current?.focus()
+  }, [deleted])
+  const deletedNotice = deleted && (
+    <p
+      ref={deletedRef}
+      role="status"
+      tabIndex={-1}
+      className="mb-6 rounded bg-tint px-3.5 py-3"
+    >
+      {deleted}’s account was deleted.
+    </p>
+  )
+
+  // Every change to the filters or the sort goes back to page 1, so the
+  // new list doesn't open part-way down.
+  const [page, setPage] = useState(1)
   const [filters, setFilters] = useState(NO_FILTERS)
   const setFilter = <TKey extends keyof Filters>(
     key: TKey,
     value: Filters[TKey],
-  ) => setFilters((prev) => ({ ...prev, [key]: value }))
+  ) => {
+    setFilters((prev) => ({ ...prev, [key]: value }))
+    setPage(1)
+  }
+  const clearFilters = () => {
+    setFilters(NO_FILTERS)
+    setPage(1)
+    // The button goes away once rows show again, so focus would fall to the
+    // page. The search box is where people start filtering again (WCAG 2.4.3).
+    document.getElementById('filter-search')?.focus()
+  }
+
+  // Not part of `filters`, so "Clear filters" keeps the chosen order.
+  const [sortOrder, setSortOrder] = useState<SortOrder>('start-newest')
+  const changeSortOrder = (value: SortOrder) => {
+    setSortOrder(value)
+    setPage(1)
+  }
+
+  const tableRef = useRef<HTMLDivElement>(null)
+  // Pressing Next on the second-to-last page disables it while it has focus,
+  // which would drop focus to the page body. So after every page change,
+  // focus goes to the table (it's focusable, and named), which also starts
+  // screen-reader users on the new rows. Scroll it into view too: the buttons
+  // are below the table, so the new rows would otherwise be off screen.
+  const goToPage = (next: number) => {
+    setPage(next)
+    const region = tableRef.current?.querySelector<HTMLElement>('[tabindex]')
+    region?.focus({ preventScroll: true })
+    tableRef.current?.scrollIntoView({ block: 'start' })
+  }
 
   const todayDate = parseDate(today)
   const postdocRows = (overview?.postdocs ?? []).map((postdoc) =>
@@ -291,8 +399,9 @@ export function OverviewView({
       kind: 'new-account',
       account,
       workbook: countWorkbook(account.workbook),
+      inactiveSince: inactiveSince(account.lastActive, todayDate),
     })),
-  ].sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+  ]
   const departments = [...new Set(postdocRows.map((r) => r.postdoc.department))]
     .filter(Boolean)
     .sort()
@@ -301,7 +410,11 @@ export function OverviewView({
     ...new Set(postdocRows.map((r) => r.postdoc.start.slice(0, 7))),
   ].sort()
   const totals = cohortTotals(postdocRows)
-  const rows = allRows.filter((row) => matches(row, filters))
+  const rows = allRows
+    .filter((row) => matches(row, filters))
+    .sort(compareRows(sortOrder))
+  const view = pageWindow(rows.length, page)
+  const pageRows = rows.slice(view.start, view.end)
 
   const heading = (
     <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
@@ -329,6 +442,7 @@ export function OverviewView({
     return (
       <>
         {heading}
+        {deletedNotice}
         <p role="alert" className="font-semibold text-late">
           Couldn’t load postdoc progress. Reload the page to try again.
         </p>
@@ -338,6 +452,7 @@ export function OverviewView({
   return (
     <>
       {heading}
+      {deletedNotice}
 
       <ul
         aria-label="Cohort totals"
@@ -370,8 +485,8 @@ export function OverviewView({
         ))}
       </ul>
 
-      <div className="mb-4 grid grid-cols-2 items-end gap-3 md:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]">
-        <div className="col-span-2 md:col-span-1">
+      <div className="mb-3 grid grid-cols-2 items-end gap-3 md:grid-cols-3 lg:grid-cols-[minmax(0,1.6fr)_repeat(5,minmax(0,1fr))]">
+        <div className="col-span-2 md:col-span-3 lg:col-span-1">
           <label
             htmlFor="filter-search"
             className="mb-1 block text-caption font-semibold"
@@ -433,6 +548,32 @@ export function OverviewView({
             { value: 'workbook-not-started', label: 'Workbook not started' },
           ]}
         />
+        <SelectFilter
+          id="filter-activity"
+          label="Activity"
+          value={filters.activity}
+          onChange={(value) => setFilter('activity', value)}
+          options={[
+            { value: 'everyone', label: 'Everyone' },
+            { value: 'active', label: 'Active' },
+            { value: 'inactive', label: 'Inactive' },
+          ]}
+        />
+      </div>
+
+      {/* Its own row: the filter grid is already full with six controls. */}
+      <div className="mb-4 max-w-60">
+        <SelectFilter
+          id="sort-order"
+          label="Sort by"
+          value={sortOrder}
+          onChange={changeSortOrder}
+          options={[
+            { value: 'start-newest', label: 'Start date, newest first' },
+            { value: 'start-oldest', label: 'Start date, oldest first' },
+            { value: 'name', label: 'Name' },
+          ]}
+        />
       </div>
 
       {overview.newAccounts === null && (
@@ -442,122 +583,159 @@ export function OverviewView({
         </p>
       )}
 
-      <TableScroll label="Postdoc completion status">
-        <table className="w-full border-collapse text-small">
-          <caption className="sr-only">Postdoc completion status</caption>
-          <thead>
-            <tr>
-              <TableHeader>Postdoc</TableHeader>
-              <TableHeader>Department</TableHeader>
-              <TableHeader>Start</TableHeader>
-              {COLUMNS.map((column) => (
-                <TableHeader key={column.label}>{column.label}</TableHeader>
-              ))}
-              <TableHeader>Workbook</TableHeader>
-              <TableHeader>Last active</TableHeader>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length > 0 ? (
-              rows.map((row) =>
-                row.kind === 'new-account' ? (
-                  <tr key={row.account.userId} className={ROW}>
-                    <th scope="row" className={CELL}>
-                      <Link
-                        href={`/admin/overview/${row.account.userId}`}
-                        className="font-semibold"
-                      >
-                        {nameOf(row)}
-                      </Link>
-                      {row.account.fullName && (
-                        <span className="block text-micro text-ink-2">
-                          {row.account.email}
-                        </span>
-                      )}
-                    </th>
-                    <td colSpan={2 + COLUMNS.length} className={CELL}>
-                      <span className="text-ink-2">
-                        Hasn’t added appointment details yet
-                      </span>
-                    </td>
-                    <td className={CELL}>
-                      <WorkbookCell workbook={row.workbook} />
-                    </td>
-                    <td className={NO_WRAP}>
-                      {lastActive(row.account.lastActive, todayDate)}
-                    </td>
-                  </tr>
-                ) : (
-                  <tr key={row.postdoc.userId} className={ROW}>
-                    <th scope="row" className={CELL}>
-                      <Link
-                        href={`/admin/overview/${row.postdoc.userId}`}
-                        className="font-semibold"
-                      >
-                        {row.postdoc.fullName}
-                      </Link>
-                      {row.postdoc.netId && (
-                        <span className="block text-micro text-ink-2">
-                          {row.postdoc.netId}
-                        </span>
-                      )}
-                    </th>
-                    <td className={`${CELL} min-w-37.5`}>
-                      {row.postdoc.department}
-                    </td>
-                    <td className={NO_WRAP}>
-                      {formatDate(parseDate(row.postdoc.start))}
-                    </td>
-                    {row.columns.map((column, i) => (
-                      <td key={COLUMNS[i].label} className={CELL}>
-                        <ProgressCell progress={column} />
-                      </td>
-                    ))}
-                    <td className={CELL}>
-                      <WorkbookCell workbook={row.workbook} />
-                    </td>
-                    <td className={NO_WRAP}>
-                      {lastActive(row.postdoc.lastActive, todayDate)}
-                    </td>
-                  </tr>
-                ),
-              )
-            ) : (
+      <div ref={tableRef}>
+        <TableScroll label="Postdoc completion status">
+          <table className="w-full border-collapse text-small">
+            <caption className="sr-only">Postdoc completion status</caption>
+            <thead>
               <tr>
-                <td colSpan={5 + COLUMNS.length} className={CELL}>
-                  {allRows.length === 0 ? (
-                    overview.newAccounts === null ? (
-                      'No postdocs have added their appointment details yet.'
-                    ) : (
-                      'Nobody has signed up yet.'
-                    )
-                  ) : (
-                    <>
-                      No postdocs match these filters.{' '}
-                      <button
-                        type="button"
-                        onClick={() => setFilters(NO_FILTERS)}
-                        className={`${LINK_BUTTON} text-link`}
-                      >
-                        Clear filters
-                      </button>
-                    </>
-                  )}
-                </td>
+                <TableHeader>Postdoc</TableHeader>
+                <TableHeader>Department</TableHeader>
+                <TableHeader>Start</TableHeader>
+                {COLUMNS.map((column) => (
+                  <TableHeader key={column.label}>{column.label}</TableHeader>
+                ))}
+                <TableHeader>Workbook</TableHeader>
+                <TableHeader>Last active</TableHeader>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </TableScroll>
+            </thead>
+            <tbody>
+              {rows.length > 0 ? (
+                pageRows.map((row) =>
+                  row.kind === 'new-account' ? (
+                    <tr key={row.account.userId} className={ROW}>
+                      <th scope="row" className={CELL}>
+                        <Link
+                          href={`/admin/overview/${row.account.userId}`}
+                          className="font-semibold"
+                        >
+                          {nameOf(row)}
+                        </Link>
+                        {row.account.fullName && (
+                          <span className="block text-micro text-ink-2">
+                            {row.account.email}
+                          </span>
+                        )}
+                        {row.inactiveSince && <InactivePill />}
+                      </th>
+                      <td colSpan={2 + COLUMNS.length} className={CELL}>
+                        <span className="text-ink-2">
+                          Hasn’t added appointment details yet
+                        </span>
+                      </td>
+                      <td className={CELL}>
+                        <WorkbookCell workbook={row.workbook} />
+                      </td>
+                      <td className={NO_WRAP}>
+                        {lastActive(row.account.lastActive, todayDate)}
+                      </td>
+                    </tr>
+                  ) : (
+                    <tr key={row.postdoc.userId} className={ROW}>
+                      <th scope="row" className={CELL}>
+                        <Link
+                          href={`/admin/overview/${row.postdoc.userId}`}
+                          className="font-semibold"
+                        >
+                          {row.postdoc.fullName}
+                        </Link>
+                        {row.postdoc.netId && (
+                          <span className="block text-micro text-ink-2">
+                            {row.postdoc.netId}
+                          </span>
+                        )}
+                        {row.inactiveSince && <InactivePill />}
+                      </th>
+                      <td className={`${CELL} min-w-37.5`}>
+                        {row.postdoc.department}
+                      </td>
+                      <td className={NO_WRAP}>
+                        {/* With the year when it isn't this year, so start
+                            dates from different years don't look alike */}
+                        {formatDate(
+                          parseDate(row.postdoc.start),
+                          row.postdoc.start.slice(0, 4) !== today.slice(0, 4),
+                        )}
+                      </td>
+                      {row.columns.map((column, i) => (
+                        <td key={COLUMNS[i].label} className={CELL}>
+                          <ProgressCell progress={column} />
+                        </td>
+                      ))}
+                      <td className={CELL}>
+                        <WorkbookCell workbook={row.workbook} />
+                      </td>
+                      <td className={NO_WRAP}>
+                        {lastActive(row.postdoc.lastActive, todayDate)}
+                      </td>
+                    </tr>
+                  ),
+                )
+              ) : (
+                <tr>
+                  <td colSpan={5 + COLUMNS.length} className={CELL}>
+                    {allRows.length === 0 ? (
+                      overview.newAccounts === null ? (
+                        'No postdocs have added their appointment details yet.'
+                      ) : (
+                        'Nobody has signed up yet.'
+                      )
+                    ) : (
+                      <>
+                        No postdocs match these filters.{' '}
+                        <button
+                          type="button"
+                          onClick={clearFilters}
+                          className={`${LINK_BUTTON} text-link`}
+                        >
+                          Clear filters
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </TableScroll>
+      </div>
       <div className="mt-2.5 flex flex-wrap justify-between gap-2.5 text-small text-ink-2">
         <p>
-          {rows.length} shown of {allRows.length} postdocs.
+          {view.pageCount > 1
+            ? `Showing ${view.end - view.start === 1 ? view.end : `${view.start + 1}–${view.end}`} of ${rows.length}. ${postdocCount(allRows.length)} in all.`
+            : `${rows.length} shown of ${postdocCount(allRows.length)}.`}
         </p>
         <p>
           Totals above cover everyone with appointment details, not just the
           rows shown.
         </p>
       </div>
+      {view.pageCount > 1 && (
+        <nav
+          aria-label="Table pages"
+          className="mt-3 flex flex-wrap items-center justify-center gap-3"
+        >
+          <button
+            type="button"
+            className={`${GHOST_BUTTON} disabled:cursor-not-allowed disabled:opacity-60`}
+            disabled={view.page === 1}
+            onClick={() => goToPage(view.page - 1)}
+          >
+            Previous
+          </button>
+          <p className="text-small text-ink-2">
+            Page {view.page} of {view.pageCount}
+          </p>
+          <button
+            type="button"
+            className={`${GHOST_BUTTON} disabled:cursor-not-allowed disabled:opacity-60`}
+            disabled={view.page === view.pageCount}
+            onClick={() => goToPage(view.page + 1)}
+          >
+            Next
+          </button>
+        </nav>
+      )}
     </>
   )
 }
@@ -566,6 +744,15 @@ const ROW = 'border-b border-line last:border-b-0 hover:bg-wash'
 // Cells wrap so the tables fit the page. Dates use NO_WRAP so they stay on one line.
 const CELL = 'px-3.5 py-3 text-left align-top'
 const NO_WRAP = `${CELL} whitespace-nowrap`
+
+/** Under the name, so it shows when the Activity filter includes them. */
+function InactivePill() {
+  return (
+    <span className="mt-1 block">
+      <Pill>Inactive</Pill>
+    </span>
+  )
+}
 
 function TableHeader({ children }: { children?: ReactNode }) {
   return (
@@ -685,6 +872,9 @@ function lastActive(day: string, today: Date): string {
   return daysBetween(date, today) === 0 ? 'Today' : formatDate(date)
 }
 
+/** "Active" or "Inactive", for the CSV. */
+const statusText = (row: Row) => (row.inactiveSince ? 'Inactive' : 'Active')
+
 /**
  * Downloads the rows as a CSV file, with the same columns as the table plus
  * emails.
@@ -694,6 +884,7 @@ function downloadCsv(rows: Row[]) {
     'Name',
     'NetID',
     'Email',
+    'Status',
     'Department',
     'Start date',
     ...COLUMNS.map((column) => column.label),
@@ -707,6 +898,7 @@ function downloadCsv(rows: Row[]) {
         account.fullName,
         '',
         account.email,
+        statusText(row),
         '',
         '',
         ...COLUMNS.map(() => 'No appointment details'),
@@ -719,6 +911,7 @@ function downloadCsv(rows: Row[]) {
       postdoc.fullName,
       postdoc.netId,
       postdoc.email,
+      statusText(row),
       postdoc.department,
       postdoc.start,
       ...columns.map((column) =>

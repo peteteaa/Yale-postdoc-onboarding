@@ -8,7 +8,19 @@ export const metadata: Metadata = {
   title: 'Completion overview | Yale University',
 }
 
-export default async function OverviewPage() {
-  const overview = await loadCompletionOverview()
-  return <OverviewView overview={overview} today={todayInNewHaven()} />
+type Props = { searchParams: Promise<{ deleted?: string | string[] }> }
+
+export default async function OverviewPage({ searchParams }: Props) {
+  const [overview, { deleted }] = await Promise.all([
+    loadCompletionOverview(),
+    searchParams,
+  ])
+  return (
+    <OverviewView
+      overview={overview}
+      today={todayInNewHaven()}
+      // Set by a postdoc's page after deleting them: their name.
+      deleted={typeof deleted === 'string' ? deleted.slice(0, 200) : null}
+    />
+  )
 }

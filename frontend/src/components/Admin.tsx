@@ -2,6 +2,7 @@
 
 import { deleteEvent, saveEvent } from '#/app/admin/events/actions'
 import type { EventActionResult } from '#/app/admin/events/actions'
+import { setFeatureFlag } from '#/app/admin/features/actions'
 import { setAdmin } from '#/app/admin/staff/actions'
 import {
   BUSY,
@@ -18,6 +19,8 @@ import { StatusIcon } from '#/components/StatusIcon'
 import type { PhaseId } from '#/data/checklist'
 import { TASKS } from '#/data/checklist'
 import type { EventStatus, PostdocEvent } from '#/data/events'
+import type { FeatureFlagId, FeatureFlags } from '#/data/features'
+import { FEATURE_FLAGS } from '#/data/features'
 import { EVENT_CATEGORIES } from '#/data/events'
 import type {
   CompletionOverview,
@@ -48,6 +51,7 @@ const VIEWS: { href: string; label: string }[] = [
   { href: '/admin/events', label: 'Events' },
   { href: '/admin/resources', label: 'Resources' },
   { href: '/admin/staff', label: 'Staff' },
+  { href: '/admin/features', label: 'Features' },
 ]
 
 /** The staff tabs around each admin page. Used by the admin layout. */
@@ -1428,6 +1432,126 @@ export function StaffView({
             ))}
         </section>
       </div>
+    </>
+  )
+}
+
+/* Features */
+
+/** /admin/features: switches that show or hide parts of the site for everyone. */
+export function FeaturesView({
+  flags: savedFlags,
+  loadError,
+}: {
+  flags: FeatureFlags
+  /** Set when the flags couldn't be read; they show their fallbacks. */
+  loadError: string | null
+}) {
+  const [flags, setFlags] = useState(savedFlags)
+  const [pending, setPending] = useState<FeatureFlagId | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [, startSaving] = useTransition()
+
+  const toggle = (id: FeatureFlagId, title: string) => {
+    const enabled = !flags[id]
+    // Show the change right away, and undo it if it doesn't save.
+    setFlags((prev) => ({ ...prev, [id]: enabled }))
+    setPending(id)
+    startSaving(async () => {
+      const result = await setFeatureFlag(id, enabled)
+      setPending(null)
+      if (!result.ok) {
+        setFlags((prev) => ({ ...prev, [id]: !enabled }))
+        setNotice({ kind: 'failed', text: result.message })
+        return
+      }
+      setNotice({
+        kind: 'done',
+        text: `${title} is ${enabled ? 'on' : 'off'} for everyone.`,
+      })
+    })
+  }
+
+  return (
+    <>
+      <div className="mb-7 max-w-180">
+        <h1 className="mb-2.5 text-h1 text-yale-blue">Features</h1>
+        <p className="max-w-[65ch] text-lede text-ink-2">
+          Show or hide parts of the site for every postdoc. Changes take effect
+          right away, and turning a feature off never deletes anyone’s answers.
+        </p>
+      </div>
+
+      {loadError && (
+        <p role="alert" className="mb-5 rounded bg-wash px-4 py-3">
+          Features couldn’t be loaded, so they show as they would by default:{' '}
+          {loadError}
+        </p>
+      )}
+      <div role="status">
+        {notice?.kind === 'done' && (
+          <p className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink">
+            {notice.text}
+          </p>
+        )}
+      </div>
+      <div role="alert">
+        {notice?.kind === 'failed' && (
+          <p className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late">
+            {notice.text}
+          </p>
+        )}
+      </div>
+
+      <section aria-labelledby="features-idp" className="max-w-180">
+        <h2 id="features-idp" className="mb-3 text-h3">
+          IDP builder
+        </h2>
+        <ul className="grid gap-3">
+          {FEATURE_FLAGS.map((flag) => {
+            const on = flags[flag.id]
+            const descriptionId = `feature-${flag.id}-description`
+            return (
+              <li
+                key={flag.id}
+                className="flex items-start justify-between gap-5 rounded border border-card-line bg-paper p-4.5 shadow-card"
+              >
+                <div>
+                  <p className="mb-1 font-semibold">{flag.title}</p>
+                  <p
+                    id={descriptionId}
+                    className="max-w-[60ch] text-small text-pretty text-ink-2"
+                  >
+                    {flag.description}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  aria-label={flag.title}
+                  aria-describedby={descriptionId}
+                  disabled={Boolean(loadError) || pending === flag.id}
+                  onClick={() => toggle(flag.id, flag.title)}
+                  className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2.5 text-small font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`relative h-6 w-11 rounded-full border-[1.5px] transition-colors ${on ? 'border-yale-blue bg-yale-blue' : 'border-field-line bg-paper'}`}
+                  >
+                    <span
+                      className={`absolute top-0.5 size-4 rounded-full transition-[left] ${on ? 'left-5.5 bg-paper' : 'left-0.5 bg-field-line'}`}
+                    />
+                  </span>
+                  <span aria-hidden="true" className="w-7 text-left">
+                    {on ? 'On' : 'Off'}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
     </>
   )
 }

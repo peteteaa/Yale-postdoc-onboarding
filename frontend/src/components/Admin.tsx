@@ -812,7 +812,7 @@ export function EventsView({ events }: { events: PostdocEvent[] | null }) {
     const submitter = (e.nativeEvent as SubmitEvent).submitter
     const status: EventStatus =
       submitter?.dataset.status === 'draft' ? 'draft' : 'published'
-    if (showErrors(validateEvent(form))) return
+    if (showErrors(validateEvent(form, status))) return
     const title = form.title.trim()
     startSaving(async () => {
       const result = await saveEvent(editingId, form, status)

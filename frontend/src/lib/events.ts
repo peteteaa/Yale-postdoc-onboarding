@@ -1,5 +1,6 @@
 import type { EventCategory, EventStatus, PostdocEvent } from '#/data/events'
 import { EVENT_CATEGORIES } from '#/data/events'
+import { dateTimeInNewHaven } from '#/lib/dates'
 
 // The admin Events form, checked the same way in the browser and in the
 // Server Action that saves it.
@@ -51,11 +52,37 @@ export function cleanEventForm(input: unknown): EventForm {
   return form as EventForm
 }
 
-/** What's wrong with the form, by field. Empty when it can be saved. */
-export function validateEvent(form: EventForm): EventFormErrors {
+/**
+ * Whether the event has ended at `moment`: its date and end time (or the
+ * midnight after its date, with no end time) have passed in New Haven. Same
+ * rule as the job in supabase/migrations/20261207000000_delete_past_events.sql
+ * that deletes published events once they're over.
+ */
+export function isEventOver(
+  event: Pick<EventForm, 'date' | 'end'>,
+  moment: Date,
+): boolean {
+  // Both are 'YYYY-MM-DD HH:MM', which sorts in time order. Over from the
+  // minute it ends on, since the job compares to the second.
+  return `${event.date} ${event.end || '24:00'}` <= dateTimeInNewHaven(moment)
+}
+
+/**
+ * What's wrong with the form, by field, to save it as `status`. Empty when it
+ * can be saved.
+ */
+export function validateEvent(
+  form: EventForm,
+  status: EventStatus,
+): EventFormErrors {
   const errors: EventFormErrors = {}
   if (!form.title.trim()) errors.title = 'Add a title.'
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) errors.date = 'Choose a date.'
+  // The cleanup job would delete it within 15 minutes, so a typo in the year
+  // would make it vanish. A draft can have any date.
+  else if (status === 'published' && isEventOver(form, new Date()))
+    errors.date =
+      'This event is already over. Check the date and times, or save it as a draft.'
   if (!TIME.test(form.start)) errors.start = 'Add a start time.'
   if (form.end && !TIME.test(form.end)) errors.end = 'Use a time like 1:00 pm.'
   else if (form.start && form.end && form.end <= form.start)

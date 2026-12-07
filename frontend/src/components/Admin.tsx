@@ -40,7 +40,7 @@ import { BLANK_EVENT_FORM, validateEvent } from '#/lib/events'
 import type { StaffAccount } from '#/lib/supabase/staff'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -192,7 +192,7 @@ function rowFor(postdoc: PostdocProgress, today: Date): PostdocRow {
     columns,
     overdue: columns.some((column) => column?.overdue),
     workbook: countWorkbook(postdoc.workbook),
-    inactiveSince: inactiveSince(postdoc.start, today),
+    inactiveSince: inactiveSince(postdoc.lastActive, today),
   }
 }
 
@@ -200,9 +200,9 @@ const isComplete = (column: ColumnProgress | null) =>
   column === null || column.done === column.total
 
 /**
- * Totals over the active postdocs with appointment details, so filtering the
- * table doesn't change them. Inactive people are left out because their old
- * overdue tasks would skew the numbers.
+ * Totals over everyone with appointment details, so filtering the table
+ * doesn't change them. Inactive people count too: they're often the ones
+ * with overdue tasks.
  */
 function cohortTotals(rows: PostdocRow[]): CohortTotal[] {
   const count = rows.length
@@ -255,7 +255,7 @@ const NO_FILTERS: Filters = {
   startMonth: 'all',
   group: 'all',
   status: 'all',
-  activity: 'active',
+  activity: 'everyone',
 }
 
 function matches(row: Row, filters: Filters): boolean {
@@ -263,8 +263,8 @@ function matches(row: Row, filters: Filters): boolean {
   const found = (...values: string[]) =>
     !search || values.some((value) => value.toLowerCase().includes(search))
 
-  // Inactive people are hidden unless asked for, so old accounts don't crowd
-  // the table.
+  // Everyone shows by default: inactive people are often the ones falling
+  // behind, so OPA needs to see them.
   if (
     filters.activity !== 'everyone' &&
     (filters.activity === 'active') !== (row.inactiveSince === null)
@@ -322,10 +322,30 @@ function pageWindow(total: number, requestedPage: number) {
 export function OverviewView({
   overview,
   today,
+  deleted = null,
 }: {
   overview: CompletionOverview | null
   today: string
+  /** The name of someone just deleted from their page, to confirm it. */
+  deleted?: string | null
 }) {
+  // Focused on arrival, so keyboard and screen-reader users hear it and
+  // start from the top of the page they were sent to.
+  const deletedRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (deleted) deletedRef.current?.focus()
+  }, [deleted])
+  const deletedNotice = deleted && (
+    <p
+      ref={deletedRef}
+      role="status"
+      tabIndex={-1}
+      className="mb-6 rounded bg-tint px-3.5 py-3"
+    >
+      {deleted}’s account was deleted.
+    </p>
+  )
+
   // Every change to the filters or the sort goes back to page 1, so the
   // new list doesn't open part-way down.
   const [page, setPage] = useState(1)
@@ -340,6 +360,9 @@ export function OverviewView({
   const clearFilters = () => {
     setFilters(NO_FILTERS)
     setPage(1)
+    // The button goes away once rows show again, so focus would fall to the
+    // page. The search box is where people start filtering again (WCAG 2.4.3).
+    document.getElementById('filter-search')?.focus()
   }
 
   // Not part of `filters`, so "Clear filters" keeps the chosen order.
@@ -382,9 +405,7 @@ export function OverviewView({
   const startMonths = [
     ...new Set(postdocRows.map((r) => r.postdoc.start.slice(0, 7))),
   ].sort()
-  const totals = cohortTotals(
-    postdocRows.filter((row) => row.inactiveSince === null),
-  )
+  const totals = cohortTotals(postdocRows)
   const rows = allRows
     .filter((row) => matches(row, filters))
     .sort(compareRows(sortOrder))
@@ -417,6 +438,7 @@ export function OverviewView({
     return (
       <>
         {heading}
+        {deletedNotice}
         <p role="alert" className="font-semibold text-late">
           Couldn’t load postdoc progress. Reload the page to try again.
         </p>
@@ -426,6 +448,7 @@ export function OverviewView({
   return (
     <>
       {heading}
+      {deletedNotice}
 
       <ul
         aria-label="Cohort totals"
@@ -527,9 +550,9 @@ export function OverviewView({
           value={filters.activity}
           onChange={(value) => setFilter('activity', value)}
           options={[
+            { value: 'everyone', label: 'Everyone' },
             { value: 'active', label: 'Active' },
             { value: 'inactive', label: 'Inactive' },
-            { value: 'everyone', label: 'Everyone' },
           ]}
         />
       </div>
@@ -623,8 +646,8 @@ export function OverviewView({
                         {row.postdoc.department}
                       </td>
                       <td className={NO_WRAP}>
-                        {/* With the year when it isn't this year, since
-                            inactive people started in earlier years */}
+                        {/* With the year when it isn't this year, so start
+                            dates from different years don't look alike */}
                         {formatDate(
                           parseDate(row.postdoc.start),
                           row.postdoc.start.slice(0, 4) !== today.slice(0, 4),
@@ -679,8 +702,8 @@ export function OverviewView({
             : `${rows.length} shown of ${postdocCount(allRows.length)}.`}
         </p>
         <p>
-          Totals above cover active postdocs with appointment details, not just
-          the rows shown.
+          Totals above cover everyone with appointment details, not just the
+          rows shown.
         </p>
       </div>
       {view.pageCount > 1 && (

@@ -19,7 +19,8 @@ import { daysBetween, formatDate, parseDate } from '#/lib/dates'
 import type { ProfileForm as ProfileFormValues } from '#/lib/profile'
 import { BLANK_PROFILE_FORM } from '#/lib/profile'
 import Link from 'next/link'
-import { useEffect, useRef, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { useState, useTransition } from 'react'
 import { flushSync } from 'react-dom'
 
 const SECTION_STATUS: Record<SectionStatus, string> = {
@@ -47,25 +48,20 @@ export function AdminPostdoc({
   /** Deletes this postdoc's account. */
   remove: () => Promise<DeleteActionResult>
 }) {
+  const router = useRouter()
   const [confirming, setConfirming] = useState(false)
-  const [deleted, setDeleted] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // The delete is on its way to Supabase.
+  // The delete is on its way to Supabase, or the overview is loading after it.
   const [deleting, startDeleting] = useTransition()
-  const deletedRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (deleted) deletedRef.current?.focus()
-  }, [deleted])
 
   const { profile } = detail
   const today = parseDate(todayIso)
   const name =
     profile?.fullName || detail.accountName || detail.email || 'Postdoc'
-  // The same rule as the overview: a year after their start date, or after
-  // their last sign-in if they have no appointment details.
-  const since = profile?.start || detail.lastActive
-  const inactive = since ? inactiveSince(since, today) : null
+  // The same rule as the overview: a month after they were last active.
+  const inactive = detail.lastActive
+    ? inactiveSince(detail.lastActive, today)
+    : null
   const facts = [
     detail.email,
     profile?.netId && `NetID ${profile.netId}`,
@@ -84,7 +80,8 @@ export function AdminPostdoc({
     startDeleting(async () => {
       const result = await remove()
       if (result.ok) {
-        setDeleted(true)
+        // Back to the overview, which says who was deleted.
+        router.push(`/admin/overview?deleted=${encodeURIComponent(name)}`)
       } else {
         // The confirmation goes away, so put focus back on the button.
         flushSync(() => {
@@ -94,22 +91,6 @@ export function AdminPostdoc({
         document.getElementById('delete-postdoc')?.focus()
       }
     })
-  }
-
-  if (deleted) {
-    return (
-      <div ref={deletedRef} tabIndex={-1} className="outline-offset-4">
-        <h1 className="mb-2.5 text-h1 text-yale-blue">Account deleted</h1>
-        <p className="mb-4 text-lede text-ink-2">
-          {name}’s account was deleted.
-        </p>
-        <p>
-          <Link href="/admin/overview" className="font-semibold">
-            <span aria-hidden="true">‹ </span>Completion overview
-          </Link>
-        </p>
-      </div>
-    )
   }
 
   return (

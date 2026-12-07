@@ -199,7 +199,7 @@ export function Home({
               <ProgressRow label="Workbook" value="Couldn’t load" />
             )}
             <ProgressRow
-              label="Initial IDP"
+              label="3-Month IDP"
               value={
                 daysToIdp >= 0
                   ? `Meeting by ${formatDate(idpMeeting)} · in ${daysToIdp} ${daysToIdp === 1 ? 'day' : 'days'}`

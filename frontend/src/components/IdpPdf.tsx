@@ -1,10 +1,27 @@
-// The Initial IDP as a PDF, laid out like the worksheet at the end of the paper
-// workbook. Built in the browser with @react-pdf/renderer, which is large, so
+// The Initial IDP, the Six Month Conversation and the Annual IDP as PDFs, laid
+// out like OPA's paper versions. Built in the browser with @react-pdf/renderer, which is large, so
 // only the IDP builder's Download button loads this file.
 
-import type { IdpAnswers } from '#/data/idp'
+import type { IdpAnswers, IdpStage } from '#/data/idp'
 import {
+  ANNUAL_ACKNOWLEDGEMENT,
+  ANNUAL_CHECKIN_KEY,
+  ANNUAL_CHECKIN_PROMPT,
+  ANNUAL_DEV_GOALS,
+  ANNUAL_INTRO,
+  ANNUAL_MENTOR_LABEL,
+  ANNUAL_SECTIONS,
   IDP_ACKNOWLEDGEMENT,
+  IDP_STAGES,
+  SIX_MONTH_COMMENTS_KEY,
+  SIX_MONTH_COMMENTS_PROMPT,
+  SIX_MONTH_INTRO,
+  SIX_MONTH_QUESTIONS,
+  annualGoalKey,
+  annualKey,
+  annualMentorKey,
+  sixMonthMentorKey,
+  sixMonthUpdateKey,
   IDP_ALIGNMENT,
   IDP_INTRO,
   IDP_QUESTIONS,
@@ -198,30 +215,323 @@ function Heading({ children }: { children: ReactNode }) {
   )
 }
 
+/** "IDP Development and Review Timeline". */
+function Timeline() {
+  return (
+    <>
+      <Heading>IDP Development and Review Timeline</Heading>
+      <Text style={s.p}>
+        The IDP should be used as a reference during regular check-ins on
+        progress and development. The key milestones and timepoints are as
+        below:
+      </Text>
+      <View style={s.table}>
+        <View style={s.headRow}>
+          <Text style={[s.firstCell, s.label, { width: '20%' }]}>
+            Time Point
+          </Text>
+          <Text style={[s.cell, s.label, { width: '45%' }]}>
+            Key Activities / Milestones
+          </Text>
+          <Text style={[s.cell, s.label, { width: '35%' }]}>
+            Notes / Check-ins
+          </Text>
+        </View>
+        {IDP_TIMELINE.map((row) => (
+          <View key={row.when} style={s.row} wrap={false}>
+            <Text style={[s.firstCell, { width: '20%', fontWeight: 'bold' }]}>
+              {row.when}
+            </Text>
+            <Text style={[s.cell, { width: '45%' }]}>{row.activities}</Text>
+            <Text style={[s.cell, { width: '35%' }]}>{row.checkins}</Text>
+          </View>
+        ))}
+      </View>
+    </>
+  )
+}
+
+/** A question, an optional prompt, and the box with its answer. */
+function Field({
+  title,
+  prompt,
+  label,
+  text,
+  mentor = false,
+}: {
+  title?: string
+  prompt?: string
+  label?: string
+  text: string
+  mentor?: boolean
+}) {
+  return (
+    <View wrap={false} style={title ? s.question : {}}>
+      {title && <Text style={s.h3}>{title}</Text>}
+      {prompt && <Text style={s.italic}>{prompt}</Text>}
+      {label && <Text style={s.answerLabel}>{label}</Text>}
+      <AnswerBox text={text} mentor={mentor} />
+    </View>
+  )
+}
+
+function InitialBody({ answers }: { answers: IdpAnswers }) {
+  return (
+    <>
+      <Text style={[s.h2, { marginTop: 0 }]}>Purpose and Scope</Text>
+      <Text style={s.p}>{IDP_INTRO.purpose}</Text>
+      <View style={s.columns}>
+        <View style={s.column}>
+          <Text style={s.h3}>What this IDP is not</Text>
+          <Bullets items={IDP_INTRO.isNot} />
+        </View>
+        <View style={s.column}>
+          <Text style={s.h3}>What this IDP is</Text>
+          <Bullets items={IDP_INTRO.is} />
+        </View>
+      </View>
+
+      <Timeline />
+      <Text style={[s.p, { fontWeight: 'bold' }]}>{IDP_INTRO.deadline}</Text>
+
+      <Heading>Guidance for the Postdoc</Heading>
+      <Text style={s.p}>{IDP_INTRO.guidance}</Text>
+      {IDP_QUESTIONS.map((q) => (
+        <View key={q.id} style={s.question}>
+          {/* Title, prompt and the response box stay together */}
+          <View wrap={false}>
+            <Text style={s.h3}>
+              {q.n}. {q.title}
+            </Text>
+            <Text style={s.italic}>{q.prompt}</Text>
+            <Text style={s.answerLabel}>Your response:</Text>
+            <AnswerBox text={answers.responses[q.id] ?? ''} />
+          </View>
+          {q.mentorInput && (
+            <View wrap={false}>
+              <Text style={s.answerLabel}>Mentor input/changes:</Text>
+              <AnswerBox text={answers.mentorInput[q.id] ?? ''} mentor />
+            </View>
+          )}
+        </View>
+      ))}
+
+      <Heading>Aligning Expectations with Your Mentor</Heading>
+      <Text style={s.p}>
+        If you did not get an opportunity to discuss the areas below in your
+        first few weeks of your postdoc training, take the opportunity to do so
+        now. If you have already discussed any/all of these areas, take a few
+        minutes to revisit and make any changes as needed.
+      </Text>
+      <View style={s.table}>
+        <View style={s.headRow}>
+          <Text style={[s.firstCell, s.label, { width: '42%' }]}>Question</Text>
+          <Text style={[s.cell, s.label, { width: '58%' }]}>
+            Notes from Discussion
+          </Text>
+        </View>
+        {IDP_ALIGNMENT.map((row) => (
+          <View key={row.id} style={[s.row, { minHeight: 34 }]} wrap={false}>
+            <Text style={[s.firstCell, { width: '42%' }]}>{row.question}</Text>
+            <Text style={[s.cell, { width: '58%' }]}>
+              {(answers.alignment[row.id] ?? '').trim()}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      <Heading>Summary & Mutual Expectations</Heading>
+      <Text style={s.p}>{IDP_SUMMARY.intro}</Text>
+      <Bullets items={IDP_SUMMARY.schedule} />
+      <Text style={s.h3}>Individual and Mutual Commitments</Text>
+      <Bullets items={IDP_SUMMARY.commitments} />
+      <View wrap={false}>
+        <Text style={s.answerLabel}>Additional notes:</Text>
+        <AnswerBox text={answers.summaryNotes} />
+      </View>
+    </>
+  )
+}
+
+function SixMonthBody({ answers }: { answers: IdpAnswers }) {
+  return (
+    <>
+      <Timeline />
+      <Heading>6-Month IDP Guidance</Heading>
+      <Text style={s.p}>{SIX_MONTH_INTRO.lede}</Text>
+      <Bullets items={SIX_MONTH_INTRO.steps} />
+      <Heading>Guidance for the Postdoc</Heading>
+      <Text style={s.p}>{IDP_INTRO.guidance}</Text>
+      {SIX_MONTH_QUESTIONS.map((q, i) => {
+        const initial = IDP_QUESTIONS.find((iq) => iq.id === q.id)!
+        const earlier = [
+          (answers.responses[q.id] ?? '').trim(),
+          (answers.mentorInput[q.id] ?? '').trim() &&
+            `Mentor: ${(answers.mentorInput[q.id] ?? '').trim()}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+        return (
+          <View key={q.id} style={s.question}>
+            <View wrap={false}>
+              <Text style={s.h3}>
+                {i + 1}. {initial.title}
+              </Text>
+              <Text style={s.italic}>{initial.prompt}</Text>
+              <Text style={s.answerLabel}>
+                Your response and your mentor’s input from your 3-Month IDP:
+              </Text>
+              <AnswerBox text={earlier} mentor />
+            </View>
+            <Field
+              label={q.update}
+              text={answers.sixMonth[sixMonthUpdateKey(q.id)] ?? ''}
+            />
+            <Field
+              label={q.mentor}
+              text={answers.sixMonth[sixMonthMentorKey(q.id)] ?? ''}
+              mentor
+            />
+          </View>
+        )
+      })}
+      <Field
+        title={`${SIX_MONTH_QUESTIONS.length + 1}. Additional comments`}
+        prompt={SIX_MONTH_COMMENTS_PROMPT}
+        text={answers.sixMonth[SIX_MONTH_COMMENTS_KEY] ?? ''}
+      />
+    </>
+  )
+}
+
+function AnnualBody({ answers }: { answers: IdpAnswers }) {
+  const value = (key: string) => answers.annual[key] ?? ''
+  return (
+    <>
+      <Text style={[s.h2, { marginTop: 0 }]}>Purpose and Scope</Text>
+      <Text style={s.p}>{ANNUAL_INTRO.purpose}</Text>
+      <View style={s.columns}>
+        <View style={s.column}>
+          <Text style={s.h3}>What this IDP is not</Text>
+          <Bullets items={IDP_INTRO.isNot} />
+        </View>
+        <View style={s.column}>
+          <Text style={s.h3}>What this IDP is</Text>
+          <Bullets items={IDP_INTRO.is} />
+        </View>
+      </View>
+      <Text style={s.p}>
+        <Text style={{ fontWeight: 'bold' }}>Estimated time: </Text>
+        {ANNUAL_INTRO.estimatedTime}
+      </Text>
+      <Heading>Institutional Expectations for IDP Use and Review Cycle</Heading>
+      <Text style={s.p}>{ANNUAL_INTRO.expectations}</Text>
+      <Timeline />
+      <Text style={s.p}>{ANNUAL_INTRO.cycle}</Text>
+
+      {ANNUAL_SECTIONS.map((section) => (
+        <View key={section.id}>
+          <Heading>{section.title}</Heading>
+          <Text style={s.p}>{section.intro}</Text>
+          {section.items.map((item, i) => (
+            <Field
+              key={item.id}
+              title={`${i + 1}. ${item.title}`}
+              prompt={item.prompt}
+              text={value(annualKey(section.id, item.id))}
+            />
+          ))}
+          {section.id === 'b' && (
+            <View style={s.question}>
+              <View wrap={false}>
+                <Text style={s.h3}>
+                  {section.items.length + 1}. {ANNUAL_DEV_GOALS.title}. Possible
+                  focus areas for your goals:
+                </Text>
+                <Bullets items={ANNUAL_DEV_GOALS.focusAreas} />
+              </View>
+              {ANNUAL_DEV_GOALS.goals
+                // Goal 4 is optional: leave it off when it's blank.
+                .filter(
+                  (goal) =>
+                    goal !== '4' ||
+                    [
+                      undefined,
+                      ...ANNUAL_DEV_GOALS.parts.map((p) => p.id),
+                    ].some((part) => value(annualGoalKey(goal, part)).trim()),
+                )
+                .map((goal) => (
+                  <View key={goal} style={s.question}>
+                    <Field
+                      label={`Goal ${goal}:`}
+                      text={value(annualGoalKey(goal))}
+                    />
+                    {ANNUAL_DEV_GOALS.parts.map((part) => (
+                      <Field
+                        key={part.id}
+                        label={`${part.label}:`}
+                        text={value(annualGoalKey(goal, part.id))}
+                      />
+                    ))}
+                  </View>
+                ))}
+            </View>
+          )}
+          <View style={s.question}>
+            <Field
+              label={`${ANNUAL_MENTOR_LABEL}:`}
+              text={value(annualMentorKey(section.id))}
+              mentor
+            />
+          </View>
+        </View>
+      ))}
+
+      <Heading>To be completed together</Heading>
+      <Field label={ANNUAL_CHECKIN_PROMPT} text={value(ANNUAL_CHECKIN_KEY)} />
+      <View style={s.question}>
+        <Text style={s.h3}>Individual and Mutual Commitments</Text>
+        <Bullets items={IDP_SUMMARY.commitments} />
+      </View>
+    </>
+  )
+}
+
+const ACKNOWLEDGEMENTS: Record<IdpStage, string | null> = {
+  initial: IDP_ACKNOWLEDGEMENT,
+  // The Six Month Conversation has no signatures.
+  'six-month': null,
+  annual: ANNUAL_ACKNOWLEDGEMENT,
+}
+
 export function IdpDocument({
+  stage,
   answers,
   exportedOn,
 }: {
+  stage: IdpStage
   answers: IdpAnswers
   /** e.g. "Nov 16, 2026" */
   exportedOn: string
 }) {
   const name = answers.postdocName.trim()
+  const { documentTitle, shortTitle } = IDP_STAGES.find(
+    (st) => st.id === stage,
+  )!
+  const acknowledgement = ACKNOWLEDGEMENTS[stage]
 
   return (
     <Document
-      title={`Initial IDP${name ? ` – ${name}` : ''}`}
+      title={`${shortTitle}${name ? ` – ${name}` : ''}`}
       author={name || undefined}
-      subject="Initial Individual Development Plan (IDP) Worksheet"
+      subject={documentTitle}
       creator="Yale Postdoc Onboarding"
     >
       <Page size="LETTER" style={s.page}>
         <Text style={s.kicker}>
           Yale University · Office of Postdoctoral Affairs
         </Text>
-        <Text style={s.title}>
-          Initial Individual Development Plan (IDP) Worksheet
-        </Text>
+        <Text style={s.title}>{documentTitle}</Text>
 
         <View style={s.meta}>
           {[
@@ -237,135 +547,41 @@ export function IdpDocument({
           ))}
         </View>
 
-        <Text style={[s.h2, { marginTop: 0 }]}>Purpose and Scope</Text>
-        <Text style={s.p}>{IDP_INTRO.purpose}</Text>
-        <View style={s.columns}>
-          <View style={s.column}>
-            <Text style={s.h3}>What this IDP is not</Text>
-            <Bullets items={IDP_INTRO.isNot} />
-          </View>
-          <View style={s.column}>
-            <Text style={s.h3}>What this IDP is</Text>
-            <Bullets items={IDP_INTRO.is} />
-          </View>
-        </View>
+        {stage === 'initial' && <InitialBody answers={answers} />}
+        {stage === 'six-month' && <SixMonthBody answers={answers} />}
+        {stage === 'annual' && <AnnualBody answers={answers} />}
 
-        <Heading>IDP Development and Review Timeline</Heading>
-        <Text style={s.p}>
-          The IDP should be used as a reference during regular check-ins on
-          progress and development. The key milestones and timepoints are as
-          below:
-        </Text>
-        <View style={s.table}>
-          <View style={s.headRow}>
-            <Text style={[s.firstCell, s.label, { width: '20%' }]}>
-              Time Point
-            </Text>
-            <Text style={[s.cell, s.label, { width: '45%' }]}>
-              Key Activities / Milestones
-            </Text>
-            <Text style={[s.cell, s.label, { width: '35%' }]}>
-              Notes / Check-ins
-            </Text>
-          </View>
-          {IDP_TIMELINE.map((row) => (
-            <View key={row.when} style={s.row} wrap={false}>
-              <Text style={[s.firstCell, { width: '20%', fontWeight: 'bold' }]}>
-                {row.when}
-              </Text>
-              <Text style={[s.cell, { width: '45%' }]}>{row.activities}</Text>
-              <Text style={[s.cell, { width: '35%' }]}>{row.checkins}</Text>
-            </View>
-          ))}
-        </View>
-        <Text style={[s.p, { fontWeight: 'bold' }]}>{IDP_INTRO.deadline}</Text>
-
-        <Heading>Guidance for the Postdoc</Heading>
-        <Text style={s.p}>{IDP_INTRO.guidance}</Text>
-        {IDP_QUESTIONS.map((q) => (
-          <View key={q.id} style={s.question}>
-            {/* Title, prompt and the response box stay together */}
-            <View wrap={false}>
-              <Text style={s.h3}>
-                {q.n}. {q.title}
-              </Text>
-              <Text style={s.italic}>{q.prompt}</Text>
-              <Text style={s.answerLabel}>Your response:</Text>
-              <AnswerBox text={answers.responses[q.id] ?? ''} />
-            </View>
-            {q.mentorInput && (
-              <View wrap={false}>
-                <Text style={s.answerLabel}>Mentor input/changes:</Text>
-                <AnswerBox text={answers.mentorInput[q.id] ?? ''} mentor />
-              </View>
-            )}
-          </View>
-        ))}
-
-        <Heading>Aligning Expectations with Your Mentor</Heading>
-        <Text style={s.p}>
-          If you did not get an opportunity to discuss the areas below in your
-          first few weeks of your postdoc training, take the opportunity to do
-          so now. If you have already discussed any/all of these areas, take a
-          few minutes to revisit and make any changes as needed.
-        </Text>
-        <View style={s.table}>
-          <View style={s.headRow}>
-            <Text style={[s.firstCell, s.label, { width: '42%' }]}>
-              Question
-            </Text>
-            <Text style={[s.cell, s.label, { width: '58%' }]}>
-              Notes from Discussion
-            </Text>
-          </View>
-          {IDP_ALIGNMENT.map((row) => (
-            <View key={row.id} style={[s.row, { minHeight: 34 }]} wrap={false}>
-              <Text style={[s.firstCell, { width: '42%' }]}>
-                {row.question}
-              </Text>
-              <Text style={[s.cell, { width: '58%' }]}>
-                {(answers.alignment[row.id] ?? '').trim()}
-              </Text>
-            </View>
-          ))}
-        </View>
-
-        <Heading>Summary & Mutual Expectations</Heading>
-        <Text style={s.p}>{IDP_SUMMARY.intro}</Text>
-        <Bullets items={IDP_SUMMARY.schedule} />
-        <Text style={s.h3}>Individual and Mutual Commitments</Text>
-        <Bullets items={IDP_SUMMARY.commitments} />
-        <View wrap={false}>
-          <Text style={s.answerLabel}>Additional notes:</Text>
-          <AnswerBox text={answers.summaryNotes} />
-        </View>
-
-        <View wrap={false}>
-          <Heading>Acknowledgement</Heading>
-          <Text style={s.p}>{IDP_ACKNOWLEDGEMENT}</Text>
-          <View style={s.signatures}>
-            {[
-              ['Postdoctoral Associate/Fellow', name],
-              ['Faculty/Research Mentor', answers.mentorName.trim()],
-            ].map(([role, person]) => (
-              <View key={role}>
-                <Text>
-                  <Text style={{ fontWeight: 'bold' }}>{role} (Name): </Text>
-                  {person}
-                </Text>
-                <View style={s.signatureLine}>
-                  <Text style={s.muted}>Signature:</Text>
-                  <View style={[s.rule, { flex: 3 }]} />
-                  <Text style={s.muted}>Date:</Text>
-                  <View style={[s.rule, { flex: 1.2 }]} />
+        {acknowledgement && (
+          <View wrap={false}>
+            <Heading>Acknowledgement</Heading>
+            <Text style={s.p}>{acknowledgement}</Text>
+            <View style={s.signatures}>
+              {[
+                ['Postdoctoral Associate/Fellow', name],
+                ['Faculty/Research Mentor', answers.mentorName.trim()],
+              ].map(([role, person]) => (
+                <View key={role}>
+                  <Text>
+                    <Text style={{ fontWeight: 'bold' }}>{role} (Name): </Text>
+                    {person}
+                  </Text>
+                  <View style={s.signatureLine}>
+                    <Text style={s.muted}>Signature:</Text>
+                    <View style={[s.rule, { flex: 3 }]} />
+                    <Text style={s.muted}>Date:</Text>
+                    <View style={[s.rule, { flex: 1.2 }]} />
+                  </View>
                 </View>
-              </View>
-            ))}
+              ))}
+            </View>
           </View>
-        </View>
+        )}
 
         <View style={s.footer} fixed>
-          <Text>Initial IDP{name ? ` · ${name}` : ''}</Text>
+          <Text>
+            {shortTitle}
+            {name ? ` · ${name}` : ''}
+          </Text>
           <Text
             render={({ pageNumber, totalPages }) =>
               `Page ${pageNumber} of ${totalPages}`
@@ -377,14 +593,20 @@ export function IdpDocument({
   )
 }
 
-/** Builds the PDF and has the browser download it. */
-/** Builds the IDP PDF as a file the page can preview or save. */
-export async function buildIdpPdf(answers: IdpAnswers, exportedOn: string) {
-  return pdf(<IdpDocument answers={answers} exportedOn={exportedOn} />).toBlob()
+/** Builds one of the IDPs as a PDF file the page can preview or save. */
+export async function buildIdpPdf(
+  stage: IdpStage,
+  answers: IdpAnswers,
+  exportedOn: string,
+) {
+  return pdf(
+    <IdpDocument stage={stage} answers={answers} exportedOn={exportedOn} />,
+  ).toBlob()
 }
 
-/** The file name to save the IDP under. */
-export function idpPdfFileName(answers: IdpAnswers) {
+/** The file name to save the IDP under, e.g. "Annual IDP - Jane Doe.pdf". */
+export function idpPdfFileName(stage: IdpStage, answers: IdpAnswers) {
+  const { shortTitle } = IDP_STAGES.find((st) => st.id === stage)!
   const name = answers.postdocName.trim()
-  return `Initial IDP${name ? ` - ${name}` : ''}.pdf`
+  return `${shortTitle}${name ? ` - ${name}` : ''}.pdf`
 }

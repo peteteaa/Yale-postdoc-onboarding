@@ -18,7 +18,9 @@ export default function LoginLayout({ children }: { children: ReactNode }) {
               An onboarding checklist with due dates based on your start date
             </li>
             <li>The OPA orientation workbook, in short sections</li>
-            <li>An Initial IDP you can export as a PDF</li>
+            <li>
+              Individual Development Plans (IDPs), ready to export as PDFs
+            </li>
             <li>Events and resources from across Yale</li>
           </ul>
         </section>

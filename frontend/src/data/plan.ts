@@ -68,7 +68,7 @@ export const PLAN_POINTS: PlanPoint[] = [
   {
     id: 'month-3',
     label: 'Month 3',
-    detail: 'Initial IDP',
+    detail: '3-Month IDP',
     at: { from: 'start', months: 3 },
     checklistPhases: [],
   },
@@ -115,7 +115,7 @@ export const PLAN_ITEMS: PlanItem[] = [
   {
     // Initial IDP worksheet, and the "3 Months" row of its timeline
     id: 'idp-meeting',
-    title: 'Share your Initial IDP with your mentor and meet',
+    title: 'Share your 3-Month IDP with your mentor and meet',
     due: { from: 'start', months: 3 },
     dueText: 'Within your first three months',
     point: 'month-3',

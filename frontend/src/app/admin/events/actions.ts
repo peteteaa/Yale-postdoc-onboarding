@@ -48,12 +48,12 @@ export async function saveEvent(
     console.error('Couldn’t save event:', error.message)
     return { ok: false, message: 'Couldn’t save the event. Try again.' }
   }
+  // Home and the admin list both show events. Refresh them even when the event
+  // is gone (say, the past-events job deleted it), so it leaves the list.
+  revalidatePath('/', 'layout')
   if (data.length === 0) {
     return { ok: false, message: 'That event no longer exists.' }
   }
-
-  // Home and the admin list both show events.
-  revalidatePath('/', 'layout')
   return { ok: true }
 }
 
@@ -74,10 +74,11 @@ export async function deleteEvent(id: unknown): Promise<EventActionResult> {
     console.error('Couldn’t delete event:', error.message)
     return { ok: false, message: 'Couldn’t delete the event. Try again.' }
   }
+  // Refresh even when someone else (or the past-events job) already deleted
+  // it, so it leaves the list.
+  revalidatePath('/', 'layout')
   if (data.length === 0) {
     return { ok: false, message: 'That event was already deleted.' }
   }
-
-  revalidatePath('/', 'layout')
   return { ok: true }
 }

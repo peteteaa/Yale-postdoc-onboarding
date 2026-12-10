@@ -77,6 +77,16 @@ export async function signIn(
   }
 
   const { error } = await supabase.auth.signInWithPassword({ email, password })
+  if (error?.code === 'email_not_confirmed') {
+    // Send the confirm link again: the first one may have expired or never
+    // arrived. If it can't be sent (say, one just went out), say to confirm.
+    const { error: resendError } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: await emailRedirectTo(next) },
+    })
+    if (!resendError) return { email, sent: 'confirm' }
+  }
   if (error) return { email, error: formError(error) }
   redirect(next)
 }

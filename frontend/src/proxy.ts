@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
+import { safeNextPath } from '#/lib/paths'
 import { SUPABASE_KEY, SUPABASE_URL } from '#/lib/supabase/config'
 
 /** The sign-in page. */
@@ -76,8 +77,10 @@ export async function proxy(request: NextRequest) {
     if (pathname !== '/') url.searchParams.set('next', pathname + search)
     return redirectTo(url)
   }
+  // Already signed in: go where the sign-in page would have sent them.
   if (signedIn && isLogin(pathname)) {
-    return redirectTo(new URL('/', request.url))
+    const next = safeNextPath(request.nextUrl.searchParams.get('next'))
+    return redirectTo(new URL(next, request.url))
   }
   // Staff pages are for admins only, so whoever can see them can also edit.
   // Same check the database uses (public.is_admin()).

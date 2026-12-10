@@ -22,14 +22,26 @@ export const BLANK_RESOURCE: ResourceInput = {
   description: '',
 }
 
-/** Trims every field. */
-export function cleanResource(input: ResourceInput): ResourceInput {
+/**
+ * A ResourceInput from the form or from untrusted input (a Server Action's
+ * arguments), with every field trimmed. Anything that isn't a string becomes
+ * ''. The topic is only checked by validateResource.
+ */
+export function cleanResource(input: unknown): ResourceInput {
+  const record =
+    typeof input === 'object' && input !== null
+      ? (input as Record<string, unknown>)
+      : {}
+  const text = (key: ResourceField) => {
+    const value = record[key]
+    return typeof value === 'string' ? value.trim() : ''
+  }
   return {
-    topic: input.topic,
-    name: input.name.trim(),
-    url: input.url.trim(),
-    host: input.host.trim(),
-    description: input.description.trim(),
+    topic: text('topic') as ResourceInput['topic'],
+    name: text('name'),
+    url: text('url'),
+    host: text('host'),
+    description: text('description'),
   }
 }
 

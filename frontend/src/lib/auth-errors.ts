@@ -37,7 +37,7 @@ const ERRORS: Record<string, FormError> = {
   },
   anonymous_provider_disabled: {
     message:
-      'Guest mode is turned off. Turn on anonymous sign-ins in Supabase.',
+      'Guest accounts are turned off right now. Sign in or create an account instead.',
   },
   signup_disabled: { message: 'New accounts are turned off. Contact OPA.' },
 }

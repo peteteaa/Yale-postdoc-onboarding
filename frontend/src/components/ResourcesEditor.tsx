@@ -26,6 +26,9 @@ import { useRef, useState, useTransition } from 'react'
 import type { FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 
+/** The result of the last add, save or removal. */
+type Notice = { kind: 'done' | 'failed'; text: string }
+
 const CELL = 'px-3.5 py-3 text-left align-top'
 const HEADER = `${CELL} border-b border-line bg-wash text-label-sm font-semibold tracking-label text-ink-2 uppercase`
 
@@ -46,7 +49,7 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
   // The resource whose removal is waiting for confirmation.
   const [confirmingId, setConfirmingId] = useState<number | null>(null)
   // Result of the last action, read out by screen readers.
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<Notice | null>(null)
   const [saving, startSaving] = useTransition()
   const [removing, startRemoving] = useTransition()
   const nameRef = useRef<HTMLInputElement>(null)
@@ -76,8 +79,11 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
         setConfirmingId(null)
         setNotice(
           result.ok
-            ? `Removed “${resource.name}.” Postdocs no longer see it.`
-            : result.message,
+            ? {
+                kind: 'done',
+                text: `Removed “${resource.name}.” Postdocs no longer see it.`,
+              }
+            : { kind: 'failed', text: result.message },
         )
       })
       if (result.ok && editingId === resource.id)
@@ -105,11 +111,13 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
         if (first) document.getElementById(`resource-${first}`)?.focus()
         return
       }
-      setNotice(
-        editingId === null
-          ? `Added “${result.resource.name}” to ${topicLabel(result.resource.topic)}. Postdocs can see it now.`
-          : `Saved “${result.resource.name}.”`,
-      )
+      setNotice({
+        kind: 'done',
+        text:
+          editingId === null
+            ? `Added “${result.resource.name}” to ${topicLabel(result.resource.topic)}. Postdocs can see it now.`
+            : `Saved “${result.resource.name}.”`,
+      })
       setForm(BLANK_RESOURCE)
       setEditingId(null)
     })
@@ -142,13 +150,24 @@ export function ResourcesEditor({ resources }: { resources: Resource[] }) {
       </div>
 
       <div role="status">
-        {notice && (
+        {notice?.kind === 'done' && (
           <p
             id="resource-notice"
             tabIndex={-1}
             className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink"
           >
-            {notice}
+            {notice.text}
+          </p>
+        )}
+      </div>
+      <div role="alert">
+        {notice?.kind === 'failed' && (
+          <p
+            id="resource-notice"
+            tabIndex={-1}
+            className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late"
+          >
+            {notice.text}
           </p>
         )}
       </div>

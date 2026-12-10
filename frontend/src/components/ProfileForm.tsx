@@ -60,7 +60,17 @@ export function ProfileForm({
     setMessage(null)
     if (showErrors(validateProfile(form))) return
     startSaving(async () => {
-      const result = await save(form)
+      let result: Awaited<ReturnType<typeof save>>
+      try {
+        result = await save(form)
+      } catch (error) {
+        // e.g. offline
+        console.error('Saving the profile failed:', error)
+        setMessage(
+          'Your details didn’t save. Check your connection and try again.',
+        )
+        return
+      }
       if (!result.ok) {
         if (result.errors) showErrors(result.errors)
         setMessage(result.message ?? null)

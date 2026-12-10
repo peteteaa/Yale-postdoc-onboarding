@@ -697,6 +697,9 @@ function DateField({
       <input
         id={inputId}
         type="date"
+        // A 4-digit year: the max also stops browsers taking a fifth digit
+        min="1900-01-01"
+        max="9999-12-31"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={prompt.hint ? hintId : undefined}

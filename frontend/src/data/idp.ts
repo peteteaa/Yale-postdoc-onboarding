@@ -552,13 +552,21 @@ export function idpFieldIds(): string[] {
 
 /** Saved answers, by field id, as IdpAnswers. Unknown ids are ignored. */
 export function idpFromFields(fields: Record<string, string>): IdpAnswers {
+  return withIdpFields(EMPTY_IDP, fields)
+}
+
+/** `base` with answers by field id written over it. Unknown ids are ignored. */
+export function withIdpFields(
+  base: IdpAnswers,
+  fields: Record<string, string>,
+): IdpAnswers {
   const answers: IdpAnswers = {
-    ...EMPTY_IDP,
-    responses: {},
-    mentorInput: {},
-    alignment: {},
-    sixMonth: {},
-    annual: {},
+    ...base,
+    responses: { ...base.responses },
+    mentorInput: { ...base.mentorInput },
+    alignment: { ...base.alignment },
+    sixMonth: { ...base.sixMonth },
+    annual: { ...base.annual },
   }
   const known = new Set(idpFieldIds())
   for (const [id, value] of Object.entries(fields)) {

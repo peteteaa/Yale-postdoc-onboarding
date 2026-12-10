@@ -37,7 +37,8 @@ import {
   View,
   pdf,
 } from '@react-pdf/renderer'
-import type { ReactNode } from 'react'
+import { Children, cloneElement, isValidElement } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 // Wrap at spaces only. By default words get hyphenated across lines.
 Font.registerHyphenationCallback((word) => [word])
@@ -163,8 +164,12 @@ const s = StyleSheet.create({
     height: 16,
   },
   footer: {
+    // 28pt above the bottom of a Letter page (792pt tall), its 8pt line
+    // included. Placed with top, not bottom: react-pdf 4.9 crashes building
+    // documents of about 12 pages or more when a fixed footer with page
+    // numbers is placed with bottom.
     position: 'absolute',
-    bottom: 28,
+    top: 792 - 28 - 12,
     left: 58,
     right: 58,
     flexDirection: 'row',
@@ -212,6 +217,41 @@ function Heading({ children }: { children: ReactNode }) {
     <Text style={s.h2} minPresenceAhead={60}>
       {children}
     </Text>
+  )
+}
+
+// Answers longer than this, or with more lines, might not fit on one page.
+const LONG_ANSWER = 1500
+const LONG_ANSWER_LINES = 25
+
+/**
+ * A question or label with its answer box. A short answer is kept whole on one
+ * page. A long one has to be free to run onto the next pages, so only its
+ * heading is held with the start of the answer.
+ */
+function Block({
+  text,
+  mentor = false,
+  style,
+  children,
+}: {
+  text: string
+  mentor?: boolean
+  style?: ComponentProps<typeof View>['style']
+  children: ReactNode
+}) {
+  const long =
+    text.trim().length > LONG_ANSWER ||
+    text.trim().split('\n').length > LONG_ANSWER_LINES
+  return (
+    <View wrap={long} style={style}>
+      {Children.map(children, (child) =>
+        long && isValidElement<{ minPresenceAhead?: number }>(child)
+          ? cloneElement(child, { minPresenceAhead: 60 })
+          : child,
+      )}
+      <AnswerBox text={text} mentor={mentor} />
+    </View>
   )
 }
 
@@ -266,12 +306,11 @@ function Field({
   mentor?: boolean
 }) {
   return (
-    <View wrap={false} style={title ? s.question : {}}>
+    <Block text={text} mentor={mentor} style={title ? s.question : {}}>
       {title && <Text style={s.h3}>{title}</Text>}
       {prompt && <Text style={s.italic}>{prompt}</Text>}
       {label && <Text style={s.answerLabel}>{label}</Text>}
-      <AnswerBox text={text} mentor={mentor} />
-    </View>
+    </Block>
   )
 }
 
@@ -299,19 +338,17 @@ function InitialBody({ answers }: { answers: IdpAnswers }) {
       {IDP_QUESTIONS.map((q) => (
         <View key={q.id} style={s.question}>
           {/* Title, prompt and the response box stay together */}
-          <View wrap={false}>
+          <Block text={answers.responses[q.id] ?? ''}>
             <Text style={s.h3}>
               {q.n}. {q.title}
             </Text>
             <Text style={s.italic}>{q.prompt}</Text>
             <Text style={s.answerLabel}>Your response:</Text>
-            <AnswerBox text={answers.responses[q.id] ?? ''} />
-          </View>
+          </Block>
           {q.mentorInput && (
-            <View wrap={false}>
+            <Block text={answers.mentorInput[q.id] ?? ''} mentor>
               <Text style={s.answerLabel}>Mentor input/changes:</Text>
-              <AnswerBox text={answers.mentorInput[q.id] ?? ''} mentor />
-            </View>
+            </Block>
           )}
         </View>
       ))}
@@ -330,14 +367,22 @@ function InitialBody({ answers }: { answers: IdpAnswers }) {
             Notes from Discussion
           </Text>
         </View>
-        {IDP_ALIGNMENT.map((row) => (
-          <View key={row.id} style={[s.row, { minHeight: 34 }]} wrap={false}>
-            <Text style={[s.firstCell, { width: '42%' }]}>{row.question}</Text>
-            <Text style={[s.cell, { width: '58%' }]}>
-              {(answers.alignment[row.id] ?? '').trim()}
-            </Text>
-          </View>
-        ))}
+        {IDP_ALIGNMENT.map((row) => {
+          const notes = (answers.alignment[row.id] ?? '').trim()
+          return (
+            // Short rows stay whole. Long notes have to be free to wrap.
+            <View
+              key={row.id}
+              style={[s.row, { minHeight: 34 }]}
+              wrap={notes.length > 500}
+            >
+              <Text style={[s.firstCell, { width: '42%' }]}>
+                {row.question}
+              </Text>
+              <Text style={[s.cell, { width: '58%' }]}>{notes}</Text>
+            </View>
+          )
+        })}
       </View>
 
       <Heading>Summary & Mutual Expectations</Heading>
@@ -345,10 +390,9 @@ function InitialBody({ answers }: { answers: IdpAnswers }) {
       <Bullets items={IDP_SUMMARY.schedule} />
       <Text style={s.h3}>Individual and Mutual Commitments</Text>
       <Bullets items={IDP_SUMMARY.commitments} />
-      <View wrap={false}>
+      <Block text={answers.summaryNotes}>
         <Text style={s.answerLabel}>Additional notes:</Text>
-        <AnswerBox text={answers.summaryNotes} />
-      </View>
+      </Block>
     </>
   )
 }
@@ -373,7 +417,7 @@ function SixMonthBody({ answers }: { answers: IdpAnswers }) {
           .join('\n\n')
         return (
           <View key={q.id} style={s.question}>
-            <View wrap={false}>
+            <Block text={earlier} mentor>
               <Text style={s.h3}>
                 {i + 1}. {initial.title}
               </Text>
@@ -381,8 +425,7 @@ function SixMonthBody({ answers }: { answers: IdpAnswers }) {
               <Text style={s.answerLabel}>
                 Your response and your mentor’s input from your 3-Month IDP:
               </Text>
-              <AnswerBox text={earlier} mentor />
-            </View>
+            </Block>
             <Field
               label={q.update}
               text={answers.sixMonth[sixMonthUpdateKey(q.id)] ?? ''}

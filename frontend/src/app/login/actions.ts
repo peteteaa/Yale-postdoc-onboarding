@@ -106,7 +106,9 @@ export async function continueAsGuest(
 
 export async function signOut() {
   const supabase = await createClient()
-  await supabase.auth.signOut()
+  // Just this browser: signing out of a shared computer shouldn't sign them
+  // out of their phone too.
+  await supabase.auth.signOut({ scope: 'local' })
   redirect('/login')
 }
 

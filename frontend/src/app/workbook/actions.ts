@@ -75,7 +75,8 @@ const isEmpty = (answer: Answer) =>
 
 /**
  * Saves the signed-in person's answers to some of one section's prompts, by
- * prompt id. Empty answers are removed.
+ * prompt id. Empty answers are removed. Answers that aren't valid (say, a date
+ * with a 5-digit year) are skipped, so they can't stop the rest saving.
  */
 export async function saveAnswers(
   sectionId: string,
@@ -94,7 +95,12 @@ export async function saveAnswers(
   for (const [promptId, value] of Object.entries(answers)) {
     const prompt = prompts.find((p) => p.id === promptId)
     const answer = prompt ? cleanAnswer(prompt, value) : null
-    if (answer === null) return { ok: false }
+    if (answer === null) {
+      console.error(
+        `Skipped an answer that isn't valid: ${sectionId}/${promptId}`,
+      )
+      continue
+    }
     if (isEmpty(answer)) toRemove.push(promptId)
     else toSave.push({ prompt_id: promptId, answer })
   }

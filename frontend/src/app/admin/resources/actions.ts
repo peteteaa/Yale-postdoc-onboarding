@@ -2,7 +2,7 @@
 
 import type { Resource } from '#/data/resources'
 import { isAdmin } from '#/lib/auth'
-import type { ResourceErrors, ResourceInput } from '#/lib/resource-form'
+import type { ResourceErrors } from '#/lib/resource-form'
 import { cleanResource, validateResource } from '#/lib/resource-form'
 import { RESOURCE_COLUMNS } from '#/lib/resources'
 import { createClient } from '#/lib/supabase/server'
@@ -31,7 +31,7 @@ function refresh() {
 /** Adds a resource, or changes the one with `id`. */
 export async function saveResource(
   id: number | null,
-  input: ResourceInput,
+  input: unknown,
 ): Promise<ResourceResult> {
   const supabase = await adminClient()
   if (!supabase) return { ok: false, message: NOT_ADMIN }
@@ -69,11 +69,22 @@ export async function deleteResource(
   const supabase = await adminClient()
   if (!supabase) return { ok: false, message: NOT_ADMIN }
 
-  const { error } = await supabase.from('resources').delete().eq('id', id)
+  const { data, error } = await supabase
+    .from('resources')
+    .delete()
+    .eq('id', id)
+    .select('id')
   if (error) {
     console.error('Removing a resource failed:', error)
     return { ok: false, message: 'That wasn’t removed. Try again.' }
   }
+  // Refresh either way, so a resource someone else removed leaves the list.
   refresh()
+  if (data.length === 0) {
+    return {
+      ok: false,
+      message: 'Someone else already removed that resource.',
+    }
+  }
   return { ok: true }
 }

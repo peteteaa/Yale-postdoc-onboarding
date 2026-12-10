@@ -18,18 +18,21 @@ export type PlanRow = {
 
 export type PlanPointView = {
   point: PlanPoint
-  date: Date
+  /** null for Orientation until OPA lists the postdoc's session. */
+  date: Date | null
   rows: PlanRow[]
   status: Status
-  /** The first point on or after today. At most one point is next. */
+  /** The first dated point on or after today. At most one point is next. */
   next: boolean
 }
 
+/** The date, or null if it counts from an orientation date that isn't set. */
 export function planDate(
   offset: PlanOffset,
-  { start, orientation }: { start: Date; orientation: Date },
-): Date {
+  { start, orientation }: { start: Date; orientation: Date | null },
+): Date | null {
   const from = offset.from === 'start' ? start : orientation
+  if (!from) return null
   return 'months' in offset
     ? addMonths(from, offset.months)
     : addDays(from, offset.days)
@@ -40,7 +43,8 @@ export function planDate(
  * Checklist tasks go on their phase's point; workbook steps go on their own
  * point, or else the first point on or after their date. A point is done only
  * when everything on it is marked done, never just because its date has
- * passed.
+ * passed. Without an orientation date, Orientation keeps its listed place and
+ * the steps counted from it go there, with no due date.
  */
 export function buildPlan({
   start,
@@ -50,19 +54,22 @@ export function buildPlan({
   done,
 }: {
   start: Date
-  orientation: Date
+  /** The postdoc's orientation session, or null if it isn't set yet. */
+  orientation: Date | null
   today: Date
   visa: Visa
   /** Ids of the checklist tasks and plan items marked done. */
   done: Set<string>
 }): PlanPointView[] {
   const dates = { start, orientation }
-  // Orientation can fall anywhere, so sort. Ties keep the listed order.
-  const points = PLAN_POINTS.map((point) => ({
-    point,
-    date: planDate(point.at, dates),
-    rows: [] as PlanRow[],
-  })).sort((a, b) => a.date.getTime() - b.date.getTime())
+  // Orientation can fall anywhere, so sort. Ties keep the listed order, and a
+  // point without a date sorts with the one listed before it.
+  let previous = -Infinity
+  const points = PLAN_POINTS.map((point) => {
+    const date = planDate(point.at, dates)
+    previous = date?.getTime() ?? previous
+    return { point, date, rows: [] as PlanRow[], order: previous }
+  }).sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
 
   for (const task of TASKS) {
     if (!appliesTo(task, visa)) continue
@@ -86,7 +93,9 @@ export function buildPlan({
     const due = planDate(item.due, dates)
     const target =
       points.find(({ point }) => point.id === item.point) ??
-      points.find(({ date }) => due <= date) ??
+      (due
+        ? points.find(({ date }) => date && due <= date)
+        : points.find(({ point }) => point.at.from === item.due.from)) ??
       points[points.length - 1]
     target.rows.push({
       id: item.id,
@@ -104,10 +113,12 @@ export function buildPlan({
   }
 
   const shown = points.filter(({ rows }) => rows.length > 0)
-  const nextIndex = shown.findIndex(({ date }) => today <= date)
-  return shown.map((p, i) => ({
-    ...p,
-    status: pointStatus(p.rows),
+  const nextIndex = shown.findIndex(({ date }) => date && today <= date)
+  return shown.map(({ point, date, rows }, i) => ({
+    point,
+    date,
+    rows,
+    status: pointStatus(rows),
     next: i === nextIndex,
   }))
 }

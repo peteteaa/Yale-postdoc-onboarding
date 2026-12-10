@@ -19,9 +19,6 @@ import { useChecklistProgress } from '#/lib/use-checklist-progress'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
-// TODO: OPA's orientation date for the postdoc's cohort
-const ORIENTATION_DATE = parseDate('2026-10-05')
-
 // TODO: from the backend. Nothing is set up yet, so this is empty.
 const COMING_UP: { date: Date; title: string }[] = []
 
@@ -35,6 +32,7 @@ export function Home({
   name,
   today: todayIso,
   checklist: { start: startIso, visa, done: initiallyDone, unsaved },
+  orientation: orientationIso,
   events,
   workbook,
   isAdmin,
@@ -45,6 +43,8 @@ export function Home({
   today: string
   /** Their start date, visa and checked-off tasks. */
   checklist: MyChecklist
+  /** Their Postdoc Orientation session, 'YYYY-MM-DD', or null until OPA lists it. */
+  orientation: string | null
   /** The next few published events, soonest first. null if they didn't load. */
   events: PostdocEvent[] | null
   /** Workbook sections done, out of how many. null if they didn't load. */
@@ -83,7 +83,7 @@ export function Home({
 
   const plan = buildPlan({
     start,
-    orientation: ORIENTATION_DATE,
+    orientation: orientationIso ? parseDate(orientationIso) : null,
     today,
     visa,
     done,

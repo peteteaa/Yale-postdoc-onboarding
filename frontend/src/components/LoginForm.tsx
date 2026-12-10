@@ -15,15 +15,25 @@ import {
 } from '#/components/Form'
 import { useFocusOnError } from '#/components/useFocusOnError'
 
+/** Why a link in one of our emails didn't sign them in. */
+const LINK_ERRORS = {
+  expired:
+    'That link has expired or was already used. Try signing in. If that doesn’t work, enter your email and a password and choose Create account to get a new link.',
+  'other-browser':
+    'That link only works in the browser you used to ask for it. Open it there, or get a new link here: enter your email and a password and choose Create account.',
+}
+
+export type LinkError = keyof typeof LINK_ERRORS
+
 /** /login: sign in with a password, create an account, or continue as a guest. */
 export function LoginForm({
   next,
-  linkFailed,
+  linkError,
 }: {
   /** Where to go after signing in. */
   next: string
-  /** They came back from an expired or already-used link in one of our emails. */
-  linkFailed: boolean
+  /** They came back from a link in one of our emails that didn't work. */
+  linkError: LinkError | null
 }) {
   const [state, signInAction, signingIn] = useActionState(signIn, {
     email: '',
@@ -72,12 +82,10 @@ export function LoginForm({
           {state.error.message}
         </p>
       ) : (
-        linkFailed &&
+        linkError &&
         !state.error && (
           <p role="alert" className="mb-4.5 rounded bg-wash px-3.5 py-3">
-            That link has expired or was already used. Try signing in. If that
-            doesn’t work, enter your email and a password and choose Create
-            account to get a new link.
+            {LINK_ERRORS[linkError]}
           </p>
         )
       )}

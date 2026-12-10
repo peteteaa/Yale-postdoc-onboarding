@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 
 import type { FormError } from '#/lib/auth-errors'
 import { formError } from '#/lib/auth-errors'
-import { safeNextPath } from '#/lib/paths'
+import { safeNextPath, SET_PASSWORD_PAGE } from '#/lib/paths'
 import { createClient } from '#/lib/supabase/server'
 
 export type LoginState = {
@@ -17,9 +17,6 @@ export type LoginState = {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-/** Where a set-your-password link goes: Settings, which then asks for the password. */
-const SET_PASSWORD_PAGE = '/settings?set-password=1'
 
 const INVALID_EMAIL: LoginState['error'] = {
   field: 'email',

@@ -28,6 +28,7 @@ import {
   IDP_STAGES,
   IDP_SUMMARY,
   IDP_TIMELINE,
+  MAX_IDP_ANSWER_LENGTH,
   SIX_MONTH_COMMENTS_KEY,
   SIX_MONTH_COMMENTS_PROMPT,
   SIX_MONTH_INTRO,
@@ -926,6 +927,7 @@ function TextArea({
         placeholder={placeholder ?? (mentor ? MENTOR_PLACEHOLDER : undefined)}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        maxLength={MAX_IDP_ANSWER_LENGTH}
         aria-describedby={hint ? hintId : undefined}
         className={mentor ? MENTOR_TEXTAREA : TEXTAREA}
       />
@@ -1029,6 +1031,7 @@ function TextInput({
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        maxLength={MAX_IDP_ANSWER_LENGTH}
         className={INPUT}
       />
     </div>
@@ -1076,6 +1079,7 @@ function QuestionField({
             rows={4}
             value={response}
             onChange={(e) => onResponse(e.target.value)}
+            maxLength={MAX_IDP_ANSWER_LENGTH}
             aria-describedby={promptId}
             className={TEXTAREA}
           />
@@ -1091,6 +1095,7 @@ function QuestionField({
               placeholder="Add after you talk with your mentor, or leave blank for them to write on the PDF"
               value={mentorInput}
               onChange={(e) => onMentorInput(e.target.value)}
+              maxLength={MAX_IDP_ANSWER_LENGTH}
               className={`${TEXTAREA} bg-wash`}
             />
           </div>

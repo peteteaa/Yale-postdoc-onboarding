@@ -27,6 +27,16 @@ export const BLANK_EVENT_FORM: EventForm = {
 const FIELDS = Object.keys(BLANK_EVENT_FORM) as EventFormField[]
 const TIME = /^\d{2}:\d{2}$/
 
+// The most characters the events table takes in each text field.
+/** Title, location and organizer. */
+const MAX_SHORT_TEXT = 200
+/** Description and registration link. */
+const MAX_LONG_TEXT = 2000
+
+const tooLong = (value: string, max: number) => value.trim().length > max
+const tooLongError = (max: number) =>
+  `Use ${max.toLocaleString('en-US')} characters or fewer.`
+
 export function isEventCategory(value: unknown): value is EventCategory {
   return typeof value === 'string' && Object.hasOwn(EVENT_CATEGORIES, value)
 }
@@ -75,8 +85,11 @@ export function validateEvent(
   form: EventForm,
   status: EventStatus,
 ): EventFormErrors {
+  // In the order of the form, so the first error is the first one focused.
   const errors: EventFormErrors = {}
   if (!form.title.trim()) errors.title = 'Add a title.'
+  else if (tooLong(form.title, MAX_SHORT_TEXT))
+    errors.title = tooLongError(MAX_SHORT_TEXT)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) errors.date = 'Choose a date.'
   // The cleanup job would delete it within 15 minutes, so a typo in the year
   // would make it vanish. A draft can have any date.
@@ -87,9 +100,17 @@ export function validateEvent(
   if (form.end && !TIME.test(form.end)) errors.end = 'Use a time like 1:00 pm.'
   else if (form.start && form.end && form.end <= form.start)
     errors.end = 'End time must be after the start time.'
+  if (tooLong(form.location, MAX_SHORT_TEXT))
+    errors.location = tooLongError(MAX_SHORT_TEXT)
   if (!isEventCategory(form.category))
     errors.category = 'Choose a category so postdocs can filter for it.'
+  if (tooLong(form.host, MAX_SHORT_TEXT))
+    errors.host = tooLongError(MAX_SHORT_TEXT)
+  if (tooLong(form.description, MAX_LONG_TEXT))
+    errors.description = tooLongError(MAX_LONG_TEXT)
   if (form.link.trim() && !/^https:\/\/\S+\.\S+/.test(form.link.trim()))
     errors.link = 'Use a full link that starts with https://'
+  else if (tooLong(form.link, MAX_LONG_TEXT))
+    errors.link = tooLongError(MAX_LONG_TEXT)
   return errors
 }

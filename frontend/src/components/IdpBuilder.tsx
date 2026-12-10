@@ -40,6 +40,7 @@ import {
   idpPartStatus,
   sixMonthMentorKey,
   sixMonthUpdateKey,
+  withIdpFields,
 } from '#/data/idp'
 import { formatDate, parseDate, todayInNewHaven } from '#/lib/dates'
 import Link from 'next/link'
@@ -76,12 +77,15 @@ let focusOnArrival: string | null = null
  * current IDP into a PDF to share with your mentor.
  */
 export function IdpBuilder({
+  userId,
   savedAnswers,
   loadError,
   defaultName,
   stages,
   partId,
 }: {
+  /** Whose answers these are. */
+  userId: string | null
   savedAnswers: IdpAnswers
   /** Set when the saved answers couldn't be loaded. */
   loadError: boolean
@@ -91,18 +95,20 @@ export function IdpBuilder({
   /** The page to show, from ?part=. Unknown ids show the first page. */
   partId?: string
 }) {
+  // One page shows at a time, so one save covers them all. The save message
+  // is on the page you're on.
+  const autosave = useAutosave<string>('idp', userId, saveIdpAnswers)
   // TODO: fill in answers from the workbook sections each question draws on.
-  const [answers, setAnswers] = useState<IdpAnswers>(() => ({
-    ...savedAnswers,
+  const [answers, setAnswers] = useState<IdpAnswers>(() => {
+    // What they changed earlier in this tab goes back over the saved answers:
+    // it may not have saved yet, or this may be an older copy of the page.
+    const latest = withIdpFields(savedAnswers, autosave.changed)
     // Start with their name until they've saved one of their own.
-    postdocName: savedAnswers.postdocName || defaultName,
-  }))
+    return { ...latest, postdocName: latest.postdocName || defaultName }
+  })
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState(false)
   const [preview, setPreview] = useState<Preview | null>(null)
-  // One page shows at a time, so one save covers them all. The save message
-  // is on the page you're on.
-  const autosave = useAutosave(saveIdpAnswers)
 
   const shownStages = IDP_STAGES.filter((st) => stages.includes(st.id))
   const parts = IDP_PARTS.filter((p) => stages.includes(p.stage))

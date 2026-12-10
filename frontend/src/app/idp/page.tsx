@@ -38,6 +38,7 @@ export default async function IdpPage({ searchParams }: Props) {
 
   return (
     <IdpBuilder
+      userId={saved.userId}
       savedAnswers={saved.answers}
       loadError={Boolean(saved.error)}
       defaultName={name}

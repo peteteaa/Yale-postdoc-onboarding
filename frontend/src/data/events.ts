@@ -1,5 +1,5 @@
 // Events that OPA staff publish. Stored in the Supabase `events` table (see
-// supabase/migrations); sample rows are in supabase/seed.sql.
+// supabase/migrations).
 
 export type EventCategory =
   'orientation' | 'career' | 'wellness' | 'community' | 'international'

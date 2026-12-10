@@ -12,8 +12,8 @@ export type LoginState = {
   /** What they typed, so it's still there after the form resets. */
   email: string
   error?: FormError
-  /** Set once we've emailed them a link: to sign in, confirm a new account, or set a password on an existing one. */
-  sent?: 'magic-link' | 'confirm' | 'set-password'
+  /** Set once we've emailed them a link: to confirm a new account, or set a password on an existing one. */
+  sent?: 'confirm' | 'set-password'
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -56,9 +56,10 @@ export async function signIn(
       password,
       options: { emailRedirectTo: await emailRedirectTo(next) },
     })
-    // The email already has an account, e.g. one made with an email link and
-    // no password. Supabase says so with an error when it doesn't make people
-    // confirm their email, and with a user with no identities when it does.
+    // The email already has an account, maybe one with no password (the site
+    // used to sign people in with email links). Supabase says so with an error
+    // when it doesn't make people confirm their email, and with a user with no
+    // identities when it does.
     // Email them a link to set a password rather than setting this one: that
     // way only the owner of the email can.
     if (
@@ -81,27 +82,6 @@ export async function signIn(
   const { error } = await supabase.auth.signInWithPassword({ email, password })
   if (error) return { email, error: formError(error) }
   redirect(next)
-}
-
-/**
- * /login/email-link: email them a link that signs them in. Supabase creates
- * the account first if there isn't one.
- */
-export async function sendSignInLink(
-  _prev: LoginState,
-  formData: FormData,
-): Promise<LoginState> {
-  const email = String(formData.get('email') ?? '').trim()
-  const next = safeNextPath(formData.get('next'))
-  if (!EMAIL_PATTERN.test(email)) return { email, error: INVALID_EMAIL }
-
-  const supabase = await createClient()
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: await emailRedirectTo(next) },
-  })
-  if (error) return { email, error: formError(error) }
-  return { email, sent: 'magic-link' }
 }
 
 export type GuestState = { error?: string }

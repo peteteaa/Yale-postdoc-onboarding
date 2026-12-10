@@ -12,6 +12,6 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const { next } = await searchParams
-  return <LoginForm next={safeNextPath(next)} />
+  const { next, error } = await searchParams
+  return <LoginForm next={safeNextPath(next)} linkFailed={error === 'link'} />
 }

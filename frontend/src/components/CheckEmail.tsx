@@ -6,14 +6,13 @@ import { LINK_BUTTON } from '#/components/Form'
 
 /** What we emailed them, for each kind of link. */
 const SENT: Record<CheckEmailKind, string> = {
-  'magic-link': 'a sign-in link',
   confirm: 'a link to confirm your account',
   'set-password': 'a link to set your password',
 }
 
-type CheckEmailKind = 'magic-link' | 'confirm' | 'set-password'
+type CheckEmailKind = 'confirm' | 'set-password'
 
-/** Shown after we email someone a link: to sign in, confirm a new account, or set a password. */
+/** Shown after we email someone a link: to confirm a new account, or set a password. */
 export function CheckEmail({
   email,
   kind,

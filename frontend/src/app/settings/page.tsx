@@ -105,9 +105,8 @@ export default async function SettingsPage({
               </p>
             )}
             <p className="mb-4.5 text-small text-ink-2">
-              Set a password to sign in with {user.email} and a password, as
-              well as with email links. If you already have one, this replaces
-              it.
+              The password you sign in with, along with {user.email}. If you
+              already have one, this replaces it.
             </p>
             <SetPasswordForm email={user.email} />
           </>

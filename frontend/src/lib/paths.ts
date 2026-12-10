@@ -9,8 +9,3 @@ export function safeNextPath(next: unknown): string {
   if (next.startsWith('//') || next.startsWith('/\\')) return '/'
   return next
 }
-
-/** `path`, carrying `?next=` along when it isn't just the home page. */
-export function withNext(path: string, next: string): string {
-  return next === '/' ? path : `${path}?next=${encodeURIComponent(next)}`
-}

@@ -4,9 +4,9 @@ import type { NextRequest } from 'next/server'
 
 import { SUPABASE_KEY, SUPABASE_URL } from '#/lib/supabase/config'
 
-/** The sign-in pages: /login and /login/email-link. */
+/** The sign-in page. */
 function isLogin(pathname: string) {
-  return pathname === '/login' || pathname.startsWith('/login/')
+  return pathname === '/login'
 }
 
 /** The OPA staff pages: /admin and everything under it. */

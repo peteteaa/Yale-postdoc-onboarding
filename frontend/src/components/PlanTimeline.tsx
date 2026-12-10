@@ -89,7 +89,9 @@ function PointItem({
       <Dot status={status} next={next} />
       <p className="mt-3 font-semibold">{point.label}</p>
       <p className="text-small">{point.detail}</p>
-      <p className="text-small text-ink-2">{formatDate(date)}</p>
+      <p className="text-small text-ink-2">
+        {date ? formatDate(date) : 'Date to be announced'}
+      </p>
       <p className="mt-1.5 text-small text-ink-2 tabular-nums">
         {status === 'done' ? (
           'Done'

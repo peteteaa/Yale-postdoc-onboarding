@@ -3,6 +3,10 @@
 import { deleteEvent, saveEvent } from '#/app/admin/events/actions'
 import type { EventActionResult } from '#/app/admin/events/actions'
 import { setFeatureFlag } from '#/app/admin/features/actions'
+import {
+  addOrientationSession,
+  removeOrientationSession,
+} from '#/app/admin/orientation/actions'
 import { setAdmin } from '#/app/admin/staff/actions'
 import {
   BUSY,
@@ -51,6 +55,7 @@ const VIEWS: { href: string; label: string }[] = [
   { href: '/admin/overview', label: 'Completion overview' },
   { href: '/admin/events', label: 'Events' },
   { href: '/admin/resources', label: 'Resources' },
+  { href: '/admin/orientation', label: 'Orientation' },
   { href: '/admin/staff', label: 'Staff' },
   { href: '/admin/features', label: 'Features' },
 ]
@@ -1777,6 +1782,220 @@ export function FeaturesView({
           })}
         </ul>
       </section>
+    </>
+  )
+}
+
+/* Orientation */
+
+/**
+ * /admin/orientation: the Postdoc Orientation dates. Each postdoc's plan uses
+ * the first one on or after their start date.
+ */
+export function OrientationView({
+  sessions,
+  today,
+  loadError,
+}: {
+  /** Session dates, 'YYYY-MM-DD', soonest first. */
+  sessions: string[]
+  /** 'YYYY-MM-DD' in New Haven. */
+  today: string
+  /** Set when the dates couldn't be read. */
+  loadError: string | null
+}) {
+  const [date, setDate] = useState('')
+  const [dateError, setDateError] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [saving, startSaving] = useTransition()
+  const dateInput = useRef<HTMLInputElement>(null)
+
+  const upcoming = sessions.filter((session) => session >= today)
+  const past = sessions.filter((session) => session < today).reverse()
+
+  /** Shows the outcome, and moves focus to it, e.g. from a removed date. */
+  const report = (next: Notice) => {
+    flushSync(() => setNotice(next))
+    document.getElementById('orientation-notice')?.focus()
+  }
+
+  const add = (e: FormEvent) => {
+    e.preventDefault()
+    const error = !date
+      ? 'Choose a date.'
+      : sessions.includes(date)
+        ? 'That date is already listed.'
+        : null
+    setDateError(error)
+    if (error) {
+      dateInput.current?.focus()
+      return
+    }
+    setNotice(null)
+    setAdding(true)
+    startSaving(async () => {
+      const result = await addOrientationSession(date)
+      setAdding(false)
+      if (!result.ok) {
+        report({ kind: 'failed', text: result.message })
+        return
+      }
+      setDate('')
+      setNotice({
+        kind: 'done',
+        text: `Added ${formatDate(parseDate(date), true)}.`,
+      })
+    })
+  }
+
+  const remove = (session: string) => {
+    setRemoving(session)
+    setNotice(null)
+    startSaving(async () => {
+      const result = await removeOrientationSession(session)
+      setRemoving(null)
+      report(
+        result.ok
+          ? {
+              kind: 'done',
+              text: `Removed ${formatDate(parseDate(session), true)}. Postdocs matched to it now get the next session, if there is one.`,
+            }
+          : { kind: 'failed', text: result.message },
+      )
+    })
+  }
+
+  const list = (dates: string[], label: string) => (
+    <ul aria-label={label} className="grid gap-2.5">
+      {dates.map((session) => (
+        <li
+          key={session}
+          className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 rounded border border-card-line bg-paper px-4.5 py-3 shadow-card"
+        >
+          <span className="font-semibold">
+            <span className="sr-only">Orientation on </span>
+            {formatDate(parseDate(session), true)}
+          </span>
+          <button
+            type="button"
+            onClick={() => remove(session)}
+            disabled={saving}
+            className={`${LINK_BUTTON} ${BUSY} min-h-11`}
+          >
+            {removing === session ? 'Removing…' : 'Remove'}
+            <span className="sr-only">
+              {' '}
+              {formatDate(parseDate(session), true)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+
+  return (
+    <>
+      <div className="mb-7 max-w-180">
+        <h1 className="mb-2.5 text-h1 text-yale-blue">Orientation</h1>
+        <p className="max-w-[65ch] text-lede text-ink-2">
+          List the dates of Postdoc Orientation. Each postdoc’s first-year plan
+          shows the first session on or after their start date, and counts two
+          workbook steps from it. Until there is one, their plan says “Date to
+          be announced.”
+        </p>
+      </div>
+
+      {loadError && (
+        <p role="alert" className="mb-5 rounded bg-wash px-4 py-3">
+          Orientation dates couldn’t be loaded: {loadError}
+        </p>
+      )}
+      <div role="status">
+        {notice?.kind === 'done' && (
+          <p
+            id="orientation-notice"
+            tabIndex={-1}
+            className="mb-5 rounded bg-tint px-4 py-3 text-small text-tint-ink"
+          >
+            {notice.text}
+          </p>
+        )}
+      </div>
+      <div role="alert">
+        {notice?.kind === 'failed' && (
+          <p
+            id="orientation-notice"
+            tabIndex={-1}
+            className="mb-5 rounded border-[1.5px] border-late bg-paper px-4 py-3 text-small font-semibold text-late"
+          >
+            {notice.text}
+          </p>
+        )}
+      </div>
+
+      <div className="grid max-w-180 gap-8">
+        <form
+          noValidate
+          onSubmit={add}
+          aria-labelledby="orientation-add"
+          className="rounded border border-card-line bg-paper p-4.5 shadow-card md:p-6"
+        >
+          <h2 id="orientation-add" className="mb-3 text-h3">
+            Add a session
+          </h2>
+          <Field
+            id="orientation-date"
+            label="Date"
+            error={dateError ?? undefined}
+          >
+            {(props) => (
+              <input
+                {...props}
+                ref={dateInput}
+                type="date"
+                min="2000-01-01"
+                max="2099-12-31"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className={`${INPUT} max-w-60`}
+              />
+            )}
+          </Field>
+          <button
+            type="submit"
+            disabled={saving || Boolean(loadError)}
+            className={`${PRIMARY_BUTTON} ${BUSY}`}
+          >
+            {adding ? 'Adding…' : 'Add date'}
+          </button>
+        </form>
+
+        <section aria-labelledby="orientation-upcoming">
+          <h2 id="orientation-upcoming" className="mb-3 text-h3">
+            Upcoming
+          </h2>
+          {upcoming.length > 0 ? (
+            list(upcoming, 'Upcoming sessions')
+          ) : (
+            <p className="text-ink-2">No upcoming sessions yet.</p>
+          )}
+        </section>
+
+        {past.length > 0 && (
+          <section aria-labelledby="orientation-past">
+            <h2 id="orientation-past" className="mb-1 text-h3">
+              Past
+            </h2>
+            <p className="mb-3 max-w-[65ch] text-small text-ink-2">
+              Kept so postdocs who already went still see their dates. Most
+              recent first.
+            </p>
+            {list(past, 'Past sessions')}
+          </section>
+        )}
+      </div>
     </>
   )
 }

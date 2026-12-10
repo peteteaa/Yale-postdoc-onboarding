@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useActionState, useState } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -15,17 +14,16 @@ import {
   PRIMARY_BUTTON,
 } from '#/components/Form'
 import { useFocusOnError } from '#/components/useFocusOnError'
-import { withNext } from '#/lib/paths'
 
-/**
- * /login: sign in with a password, create an account, or continue as a guest.
- * Emailed sign-in links are on their own page, /login/email-link.
- */
+/** /login: sign in with a password, create an account, or continue as a guest. */
 export function LoginForm({
   next,
+  linkFailed,
 }: {
   /** Where to go after signing in. */
   next: string
+  /** They came back from an expired or already-used link in one of our emails. */
+  linkFailed: boolean
 }) {
   const [state, signInAction, signingIn] = useActionState(signIn, {
     email: '',
@@ -64,7 +62,7 @@ export function LoginForm({
         Sign in with your email and password, or create an account.
       </p>
 
-      {state.error && !state.error.field && (
+      {state.error && !state.error.field ? (
         <p
           id="signin-error"
           role="alert"
@@ -73,6 +71,15 @@ export function LoginForm({
         >
           {state.error.message}
         </p>
+      ) : (
+        linkFailed &&
+        !state.error && (
+          <p role="alert" className="mb-4.5 rounded bg-wash px-3.5 py-3">
+            That link has expired or was already used. Try signing in. If that
+            doesn’t work, enter your email and a password and choose Create
+            account to get a new link.
+          </p>
+        )
       )}
 
       <form action={signInAction} noValidate>
@@ -123,13 +130,6 @@ export function LoginForm({
           </button>
         </div>
       </form>
-
-      <p className="mt-5 font-semibold">
-        <Link href={withNext('/login/email-link', next)}>
-          No password? Use an email link instead
-          <span aria-hidden="true"> →</span>
-        </Link>
-      </p>
 
       <form action={guestAction} className="mt-6 border-t border-line pt-5">
         <input type="hidden" name="next" value={next} />

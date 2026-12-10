@@ -6,13 +6,14 @@ import { safeNextPath } from '#/lib/paths'
 import { createClient } from '#/lib/supabase/server'
 
 /**
- * Where the links in sign-in and confirm-your-account emails land. Finishes
- * signing in, then goes on to `next`.
+ * Where the links in confirm-your-account and set-your-password emails land.
+ * Finishes signing in, then goes on to `next`.
  *
  * Supabase's default email templates send `?code=`, which only works in the
  * browser that asked for the link. Templates changed to
- * `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` send
- * `?token_hash=`, which works on any device.
+ * `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`
+ * (`type=recovery` in the reset-password template) send `?token_hash=`, which
+ * works on any device.
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams
@@ -38,8 +39,8 @@ export async function GET(request: NextRequest) {
   }
 
   if (failure) {
-    console.error(`Email link sign-in failed (${failure})`)
-    redirect('/login/email-link?error=link')
+    console.error(`Email link failed (${failure})`)
+    redirect('/login?error=link')
   }
   redirect(next)
 }

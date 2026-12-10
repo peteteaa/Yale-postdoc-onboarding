@@ -8,7 +8,7 @@ const ERRORS: Record<string, FormError> = {
   invalid_credentials: {
     field: 'password',
     message:
-      "That email and password don't match an account. If you've only used email links, choose Create account to set a password.",
+      "That email and password don't match an account. If you've never set a password, choose Create account to set one.",
   },
   email_address_invalid: {
     field: 'email',

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-/** The sign-in card and, beside it, what the app is for. Shared by /login and /login/email-link. */
+/** The sign-in card and, beside it, what the app is for. */
 export default function LoginLayout({ children }: { children: ReactNode }) {
   return (
     <main className="mx-auto max-w-page px-4 pt-6 pb-12 md:px-10 md:pt-10 md:pb-18">

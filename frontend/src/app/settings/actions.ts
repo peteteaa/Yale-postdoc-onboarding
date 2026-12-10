@@ -9,10 +9,7 @@ export type PasswordState = {
   saved?: boolean
 }
 
-/**
- * Settings → Password: set or change the signed-in person's password, so
- * someone who has only used email links can also sign in with a password.
- */
+/** Settings → Password: set or change the signed-in person's password. */
 export async function setPassword(
   _prev: PasswordState,
   formData: FormData,
